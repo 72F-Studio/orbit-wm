@@ -2,9 +2,10 @@
 use cosmic::ApplicationExt;
 
 use crate::{
+    apps::{AppsUpdate, open_apps},
     failure::Failure,
     fl,
-    pages::{self, Knob, Page},
+    pages::{self, GlassGroup, Knob, Page},
 };
 use cosmic::{
     Core, Element, Task, app,
@@ -17,7 +18,9 @@ use cosmic::{
     },
 };
 use cosmic_comp_config::{
-    CenteringPolicy, CosmicCompConfig, LiquidGlassConfig, NewWindowPosition, ScrollingConfig,
+    CenteringPolicy, CosmicCompConfig, ForceGlassRule, HotCorner, IndicatorShape, IndicatorStyle,
+    LiquidGlassConfig, NewWindowPosition, OpacityRule, ScrollFocusSettle, ScrollingConfig,
+    TilingEngine, WidthRule,
 };
 use orbit_applet_corners::config::{
     self as corners, APPLET_CONFIG_ID as CORNERS_ID, BarCorners, CornersConfig, THEME_CONFIG_IDS,
@@ -35,6 +38,20 @@ const CENTERING: [CenteringPolicy; 3] = [
     CenteringPolicy::Always,
     CenteringPolicy::OnOverflow,
 ];
+const SETTLES: [ScrollFocusSettle; 3] = [
+    ScrollFocusSettle::Stay,
+    ScrollFocusSettle::Reveal,
+    ScrollFocusSettle::Center,
+];
+const HOT_CORNERS: [HotCorner; 5] = [
+    HotCorner::Off,
+    HotCorner::TopLeft,
+    HotCorner::TopRight,
+    HotCorner::BottomLeft,
+    HotCorner::BottomRight,
+];
+const ENGINES: [TilingEngine; 2] = [TilingEngine::Scrolling, TilingEngine::Classic];
+const SHAPES: [IndicatorShape; 2] = [IndicatorShape::Pill, IndicatorShape::Square];
 const POSITIONS: [NewWindowPosition; 2] = [NewWindowPosition::AfterFocused, NewWindowPosition::End];
 
 /// Everything the app writes to. Only opened inside an Orbit session.
@@ -44,6 +61,7 @@ struct Writers {
     bars: [Option<Config>; 2],
     themes: Vec<(&'static str, Config)>,
     corners_prefs: Option<Config>,
+    files: Option<Config>,
 }
 
 pub struct App {
@@ -57,7 +75,9 @@ pub struct App {
     radii: [u32; 7],
     pins: CornersConfig,
     welcomed: bool,
-    glass_more: bool,
+    desktop: crate::desktop::FilesDesktop,
+    /// Glass groups that are open, like the applet's collapsible sections.
+    open_groups: Vec<GlassGroup>,
     /// Set while a slider is held, so our own writes echoing back through the
     /// watcher don't pull the handle back.
     dragging: bool,
@@ -65,7 +85,35 @@ pub struct App {
     details_open: bool,
     width_options: Vec<String>,
     centering_options: Vec<String>,
+    settle_options: Vec<String>,
     position_options: Vec<String>,
+    shape_options: Vec<String>,
+    engine_options: Vec<String>,
+    corner_options: Vec<String>,
+    /// The rule being added, if the add form is open.
+    adding: Option<RuleKind>,
+    typed_app: String,
+    new_value: f64,
+    /// App IDs of open windows, offered in the add form.
+    open_apps: Vec<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RuleKind {
+    Width,
+    Opacity,
+    /// Blur (or glass) behind an app's windows. Lives in `liquid_glass`.
+    Blur,
+}
+
+impl RuleKind {
+    fn range(self) -> (f64, f64) {
+        match self {
+            RuleKind::Width => (ScrollingConfig::MIN_COLUMN_WIDTH, 1.0),
+            RuleKind::Opacity => (ScrollingConfig::MIN_WINDOW_OPACITY, 1.0),
+            RuleKind::Blur => LiquidGlassConfig::FORCE_OPACITY_RANGE,
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -74,8 +122,18 @@ pub enum Toggle {
     FocusFollowsScroll,
     Dim,
     Indicator,
+    SwipeGlide,
+    FocusFlash,
+    SwipeOverview,
+    SwipeSnap,
+    IndicatorTrack,
     BackdropBlur,
     Glass,
+    BlurTitleBars,
+    BlurOnlyWithGlass,
+    DesktopIcons,
+    DesktopTrash,
+    DesktopDrives,
 }
 
 #[derive(Clone, Debug)]
@@ -83,19 +141,35 @@ pub enum Message {
     CompChanged(Box<CosmicCompConfig>),
     Width(usize),
     Centering(usize),
+    Settle(usize),
     Position(usize),
     Toggle(Toggle, bool),
     Threshold(f64),
     BlurStrength(f64),
     WindowOpacity(f64),
+    IndicatorShape(usize),
+    DimAmount(f64),
+    HotCorner(usize),
+    Engine(usize),
+    IndicatorHeight(f64),
+    IndicatorWidth(f64),
+    IndicatorOffset(f64),
     Glass(Knob, f64),
     /// A scrolling or glass slider was let go.
     Released,
-    GlassMore,
+    ToggleGroup(GlassGroup),
     Corner(Target, u32),
     CornerReleased(Target),
     RemoveWidthRule(String),
     RemoveOpacityRule(String),
+    RemoveBlurRule(String),
+    StartAdd(RuleKind),
+    CancelAdd,
+    TypedApp(String),
+    PickApp(String),
+    NewValue(f64),
+    ConfirmAdd,
+    Apps(AppsUpdate),
     FinishWelcome,
     Go(Page),
     ResetScrolling,
@@ -408,8 +482,23 @@ impl App {
     fn scrolling_view(&self) -> Element<'_, Message> {
         let s = &self.config.scrolling;
         let position = POSITIONS.iter().position(|p| *p == s.new_window_position);
+        let engine = ENGINES.iter().position(|e| *e == self.config.tiling_engine);
         let layout = settings::section()
             .title(fl!("section-layout"))
+            .add(
+                settings::item::builder(fl!("tiling-engine"))
+                    .description(fl!("tiling-engine-note"))
+                    .control(dropdown(&self.engine_options, engine, Message::Engine)),
+            )
+            .add(
+                settings::item::builder(fl!("hot-corner"))
+                    .description(fl!("hot-corner-note"))
+                    .control(dropdown(
+                        &self.corner_options,
+                        HOT_CORNERS.iter().position(|c| *c == s.hot_corner),
+                        Message::HotCorner,
+                    )),
+            )
             .add(
                 settings::item::builder(fl!("centering"))
                     .description(fl!("centering-note"))
@@ -431,6 +520,18 @@ impl App {
                         Message::Toggle(Toggle::Dim, v)
                     }),
             )
+            .add_maybe((s.offscreen_opacity < 1.0).then(|| {
+                Self::slider_item(
+                    fl!("dim-amount"),
+                    None,
+                    percent(1.0 - s.offscreen_opacity),
+                    (0.05, 0.8),
+                    1.0 - s.offscreen_opacity,
+                    0.05,
+                    Message::DimAmount,
+                    Message::Released,
+                )
+            }))
             .add(
                 settings::item::builder(fl!("position-indicator"))
                     .description(fl!("position-indicator-note"))
@@ -438,6 +539,53 @@ impl App {
                         Message::Toggle(Toggle::Indicator, v)
                     }),
             );
+        let mut bar = settings::section().title(fl!("section-position-bar"));
+        if s.position_indicator {
+            let st = s.indicator_style;
+            let shape = SHAPES.iter().position(|x| *x == st.shape);
+            let (h0, h1) = IndicatorStyle::HEIGHT_RANGE;
+            let (o0, o1) = IndicatorStyle::OFFSET_RANGE;
+            bar = bar
+                .add(settings::item(
+                    fl!("bar-shape"),
+                    dropdown(&self.shape_options, shape, Message::IndicatorShape),
+                ))
+                .add(
+                    settings::item::builder(fl!("bar-track"))
+                        .description(fl!("bar-track-note"))
+                        .toggler(st.track, |v| Message::Toggle(Toggle::IndicatorTrack, v)),
+                )
+                .add(Self::slider_item(
+                    fl!("bar-height"),
+                    None,
+                    format!("{} px", st.height),
+                    (h0 as f64, h1 as f64),
+                    st.height as f64,
+                    1.0,
+                    Message::IndicatorHeight,
+                    Message::Released,
+                ))
+                .add(Self::slider_item(
+                    fl!("bar-width"),
+                    Some(fl!("bar-width-note")),
+                    percent(st.width),
+                    IndicatorStyle::WIDTH_RANGE,
+                    st.width,
+                    0.05,
+                    Message::IndicatorWidth,
+                    Message::Released,
+                ))
+                .add(Self::slider_item(
+                    fl!("bar-offset"),
+                    None,
+                    format!("{} px", st.offset),
+                    (o0 as f64, o1 as f64),
+                    st.offset as f64,
+                    1.0,
+                    Message::IndicatorOffset,
+                    Message::Released,
+                ));
+        }
         let new_windows = settings::section()
             .title(fl!("section-new-windows"))
             .add(settings::item(
@@ -453,6 +601,30 @@ impl App {
                 dropdown(&self.position_options, position, Message::Position),
             ));
         let mut focus = settings::section().title(fl!("section-focus")).add(
+            settings::item::builder(fl!("swipe-glide"))
+                .description(fl!("swipe-glide-note"))
+                .toggler(s.swipe_glide, |v| Message::Toggle(Toggle::SwipeGlide, v)),
+        );
+        focus = focus.add(
+            settings::item::builder(fl!("swipe-overview"))
+                .description(fl!("swipe-overview-note"))
+                .toggler(s.swipe_overview, |v| {
+                    Message::Toggle(Toggle::SwipeOverview, v)
+                }),
+        );
+        focus = focus.add(
+            settings::item::builder(fl!("focus-flash"))
+                .description(fl!("focus-flash-note"))
+                .toggler(s.focus_flash, |v| Message::Toggle(Toggle::FocusFlash, v)),
+        );
+        if s.swipe_glide {
+            focus = focus.add(
+                settings::item::builder(fl!("swipe-snap"))
+                    .description(fl!("swipe-snap-note"))
+                    .toggler(s.swipe_snap, |v| Message::Toggle(Toggle::SwipeSnap, v)),
+            );
+        }
+        focus = focus.add(
             settings::item::builder(fl!("focus-follows-scroll"))
                 .description(fl!("focus-follows-scroll-note"))
                 .toggler(s.focus_follows_scroll, |v| {
@@ -470,21 +642,54 @@ impl App {
                 Message::Threshold,
                 Message::Released,
             ));
+            // A glide already settles the strip, so this only applies without it.
+            if !s.swipe_glide {
+                focus = focus.add(
+                    settings::item::builder(fl!("scroll-focus-settle"))
+                        .description(fl!("scroll-focus-settle-note"))
+                        .control(dropdown(
+                            &self.settle_options,
+                            SETTLES.iter().position(|v| *v == s.scroll_focus_settle),
+                            Message::Settle,
+                        )),
+                );
+            }
         }
-        settings::view_column(vec![
-            layout.into(),
-            new_windows.into(),
-            focus.into(),
+        let mut children: Vec<Element<'_, Message>> = vec![layout.into()];
+        if s.position_indicator {
+            children.push(bar.into());
+        }
+        children.push(new_windows.into());
+        children.push(focus.into());
+        children.push(
             row::with_capacity(1)
                 .push(button::standard(fl!("reset-scrolling")).on_press(Message::ResetScrolling))
                 .into(),
-        ])
-        .into()
+        );
+        settings::view_column(children).into()
     }
 
     fn appearance_view(&self) -> Element<'_, Message> {
         let s = &self.config.scrolling;
         let g = &self.config.liquid_glass;
+        let d = &self.desktop;
+        let desktop = settings::section()
+            .title(fl!("section-desktop"))
+            .add(
+                settings::item::builder(fl!("desktop-icons"))
+                    .description(fl!("desktop-icons-note"))
+                    .toggler(d.show_content, |v| Message::Toggle(Toggle::DesktopIcons, v)),
+            )
+            .add(
+                settings::item::builder(fl!("desktop-trash"))
+                    .toggler(d.show_trash, |v| Message::Toggle(Toggle::DesktopTrash, v)),
+            )
+            .add(
+                settings::item::builder(fl!("desktop-drives"))
+                    .toggler(d.show_mounted_drives, |v| {
+                        Message::Toggle(Toggle::DesktopDrives, v)
+                    }),
+            );
         let mut blur = settings::section().title(fl!("section-blur")).add(
             settings::item::builder(fl!("backdrop-blur")).toggler(s.backdrop_blur, |v| {
                 Message::Toggle(Toggle::BackdropBlur, v)
@@ -516,50 +721,110 @@ impl App {
             Message::Released,
         ));
 
-        let mut glass = settings::section().title(fl!("section-glass")).add(
+        let glass = settings::section().title(fl!("section-glass")).add(
             settings::item::builder(fl!("liquid-glass"))
                 .description(fl!("liquid-glass-note"))
                 .toggler(g.enabled, |v| Message::Toggle(Toggle::Glass, v)),
         );
+        let mut groups: Vec<Element<'_, Message>> = Vec::new();
         if g.enabled {
-            let knobs: Vec<Knob> = if self.glass_more {
-                Knob::MAIN.into_iter().chain(Knob::MORE).collect()
-            } else {
-                Knob::MAIN.to_vec()
-            };
-            for knob in knobs {
-                let value = knob.get(g);
-                glass = glass.add(Self::slider_item(
-                    knob.title(),
-                    Some(knob.note()),
-                    knob.display(value),
-                    knob.range(),
-                    value,
-                    knob.step(),
-                    move |v| Message::Glass(knob, v),
-                    Message::Released,
-                ));
+            for group in GlassGroup::ALL {
+                let open = self.open_groups.contains(&group);
+                let chevron = if open {
+                    "go-up-symbolic"
+                } else {
+                    "go-down-symbolic"
+                };
+                let header = row::with_capacity(2)
+                    .align_y(Alignment::Center)
+                    .push(text::heading(group.title()).width(Length::Fill))
+                    .push(
+                        button::icon(icon::from_name(chevron))
+                            .on_press(Message::ToggleGroup(group)),
+                    );
+                let mut section = settings::section().header(header);
+                if open {
+                    for &knob in group.knobs() {
+                        let value = knob.get(g);
+                        section = section.add(Self::slider_item(
+                            knob.title(),
+                            Some(knob.note()),
+                            knob.display(value),
+                            knob.range(),
+                            value,
+                            knob.step(),
+                            move |v| Message::Glass(knob, v),
+                            Message::Released,
+                        ));
+                    }
+                }
+                groups.push(section.into());
             }
-            let (label, chevron) = if self.glass_more {
-                (fl!("fewer-controls"), "go-up-symbolic")
-            } else {
-                (fl!("more-controls"), "go-down-symbolic")
-            };
-            glass = glass.add(
-                button::text(label)
-                    .trailing_icon(icon::from_name(chevron).size(16))
-                    .on_press(Message::GlassMore),
-            );
         }
-        settings::view_column(vec![
-            blur.into(),
-            glass.into(),
-            text::caption(fl!("glass-elsewhere")).into(),
+        let mut children: Vec<Element<'_, Message>> =
+            vec![desktop.into(), blur.into(), glass.into()];
+        children.extend(groups);
+        children.push(self.blur_rules_section().into());
+        children.push(text::caption(fl!("glass-elsewhere")).into());
+        children.push(
             row::with_capacity(1)
                 .push(button::standard(fl!("reset-glass")).on_press(Message::ResetGlass))
                 .into(),
-        ])
-        .into()
+        );
+        settings::view_column(children).into()
+    }
+
+    /// Blur or glass behind chosen apps, whether or not they ask for it.
+    fn blur_rules_section(&self) -> settings::Section<'_, Message> {
+        let g = &self.config.liquid_glass;
+        let mut section = settings::section().header(Self::rules_header(
+            fl!("section-blur-rules"),
+            RuleKind::Blur,
+        ));
+        if self.adding == Some(RuleKind::Blur) {
+            section = section.add(self.add_form(RuleKind::Blur));
+        }
+        if g.force_rules.is_empty() && self.adding != Some(RuleKind::Blur) {
+            section = section.add(settings::item_row(vec![
+                text::body(fl!("blur-rules-empty")).into(),
+            ]));
+        }
+        for rule in &g.force_rules {
+            let name = if rule.app_id == LiquidGlassConfig::ALL_WINDOWS {
+                fl!("all-windows")
+            } else {
+                rule.app_id.clone()
+            };
+            section = section.add(settings::item(
+                name,
+                row::with_capacity(2)
+                    .spacing(12)
+                    .align_y(Alignment::Center)
+                    .push(text::body(percent(rule.opacity)))
+                    .push(
+                        button::text(fl!("remove"))
+                            .on_press(Message::RemoveBlurRule(rule.app_id.clone())),
+                    ),
+            ));
+        }
+        if !g.force_rules.is_empty() {
+            section = section
+                .add(
+                    settings::item::builder(fl!("blur-title-bars"))
+                        .description(fl!("blur-title-bars-note"))
+                        .toggler(g.force_title_bars, |v| {
+                            Message::Toggle(Toggle::BlurTitleBars, v)
+                        }),
+                )
+                .add(
+                    settings::item::builder(fl!("blur-only-with-glass"))
+                        .description(fl!("blur-only-with-glass-note"))
+                        .toggler(g.force_only_with_glass, |v| {
+                            Message::Toggle(Toggle::BlurOnlyWithGlass, v)
+                        }),
+                );
+        }
+        section
     }
 
     fn corner_row(&self, target: Target) -> Element<'_, Message> {
@@ -610,10 +875,101 @@ impl App {
         .into()
     }
 
+    fn rules_header(title: String, kind: RuleKind) -> Element<'static, Message> {
+        row::with_capacity(2)
+            .align_y(Alignment::Center)
+            .push(text::heading(title).width(Length::Fill))
+            .push(widget::tooltip(
+                button::icon(icon::from_name("list-add-symbolic"))
+                    .on_press(Message::StartAdd(kind)),
+                text::body(match kind {
+                    RuleKind::Width => fl!("add-width-rule"),
+                    RuleKind::Opacity => fl!("add-opacity-rule"),
+                    RuleKind::Blur => fl!("add-blur-rule"),
+                }),
+                widget::tooltip::Position::Bottom,
+            ))
+            .into()
+    }
+
+    /// Pick an open app or type its ID, set the value, then add.
+    fn add_form(&self, kind: RuleKind) -> Element<'_, Message> {
+        let spacing = theme::active().cosmic().spacing;
+        let mut form = column::with_capacity(5).spacing(spacing.space_xs);
+        if kind == RuleKind::Blur {
+            let all = self.typed_app == LiquidGlassConfig::ALL_WINDOWS;
+            let chip = if all {
+                button::suggested(fl!("all-windows"))
+            } else {
+                button::standard(fl!("all-windows"))
+            };
+            form = form.push(
+                row::with_capacity(2)
+                    .spacing(spacing.space_xs)
+                    .align_y(Alignment::Center)
+                    .push(chip.on_press(Message::PickApp(LiquidGlassConfig::ALL_WINDOWS.into())))
+                    .push(text::caption(fl!("all-windows-note"))),
+            );
+        }
+        if !self.open_apps.is_empty() {
+            let mut chips = row::with_capacity(self.open_apps.len()).spacing(spacing.space_xxs);
+            for id in &self.open_apps {
+                let chosen = self.typed_app.eq_ignore_ascii_case(id);
+                let chip = if chosen {
+                    button::suggested(id.clone())
+                } else {
+                    button::standard(id.clone())
+                };
+                chips = chips.push(chip.on_press(Message::PickApp(id.clone())));
+            }
+            form = form
+                .push(text::caption(fl!("open-apps")))
+                .push(widget::scrollable::horizontal(chips));
+        }
+        let (min, max) = kind.range();
+        let (label, title) = match kind {
+            RuleKind::Width => (fl!("rule-width"), fl!("add-width-rule")),
+            RuleKind::Opacity => (fl!("rule-opacity"), fl!("add-opacity-rule")),
+            RuleKind::Blur => (fl!("rule-blur-opacity"), fl!("add-blur-rule")),
+        };
+        let can_add = !self.typed_app.trim().is_empty();
+        form.push(
+            widget::text_input(fl!("app-id-placeholder"), &self.typed_app)
+                .label(fl!("app-id"))
+                .on_input(Message::TypedApp)
+                .on_submit(|_| Message::ConfirmAdd),
+        )
+        .push(Self::slider_item(
+            label,
+            None,
+            percent(self.new_value),
+            (min, max),
+            self.new_value,
+            0.01,
+            Message::NewValue,
+            Message::NewValue(self.new_value),
+        ))
+        .push(
+            row::with_capacity(2)
+                .spacing(spacing.space_xs)
+                .push(
+                    button::suggested(title).on_press_maybe(can_add.then_some(Message::ConfirmAdd)),
+                )
+                .push(button::text(fl!("cancel")).on_press(Message::CancelAdd)),
+        )
+        .into()
+    }
+
     fn rules_view(&self) -> Element<'_, Message> {
         let s = &self.config.scrolling;
-        let mut widths = settings::section().title(fl!("section-width-rules"));
-        if s.width_rules.is_empty() {
+        let mut widths = settings::section().header(Self::rules_header(
+            fl!("section-width-rules"),
+            RuleKind::Width,
+        ));
+        if self.adding == Some(RuleKind::Width) {
+            widths = widths.add(self.add_form(RuleKind::Width));
+        }
+        if s.width_rules.is_empty() && self.adding != Some(RuleKind::Width) {
             widths = widths.add(settings::item_row(vec![
                 text::body(fl!("width-rules-empty")).into(),
             ]));
@@ -631,8 +987,14 @@ impl App {
                     ),
             ));
         }
-        let mut opacity = settings::section().title(fl!("section-opacity-rules"));
-        if s.opacity_rules.is_empty() {
+        let mut opacity = settings::section().header(Self::rules_header(
+            fl!("section-opacity-rules"),
+            RuleKind::Opacity,
+        ));
+        if self.adding == Some(RuleKind::Opacity) {
+            opacity = opacity.add(self.add_form(RuleKind::Opacity));
+        }
+        if s.opacity_rules.is_empty() && self.adding != Some(RuleKind::Opacity) {
             opacity = opacity.add(settings::item_row(vec![
                 text::body(fl!("opacity-rules-empty")).into(),
             ]));
@@ -766,6 +1128,7 @@ fn open_writers(
             bars,
             themes,
             corners_prefs,
+            files: None,
         },
         config,
         radii,
@@ -800,7 +1163,8 @@ impl cosmic::Application for App {
             radii: [corners::DEFAULT_RADIUS; 7],
             pins: CornersConfig::default(),
             welcomed: false,
-            glass_more: false,
+            desktop: Default::default(),
+            open_groups: GlassGroup::ALL.to_vec(),
             dragging: false,
             failure: None,
             details_open: false,
@@ -810,7 +1174,25 @@ impl cosmic::Application for App {
                 fl!("centering-always"),
                 fl!("centering-on-overflow"),
             ],
+            settle_options: vec![
+                fl!("settle-stay"),
+                fl!("settle-reveal"),
+                fl!("settle-center"),
+            ],
             position_options: vec![fl!("position-after-focused"), fl!("position-end")],
+            shape_options: vec![fl!("bar-pill"), fl!("bar-square")],
+            engine_options: vec![fl!("engine-scrolling"), fl!("engine-classic")],
+            corner_options: vec![
+                fl!("corner-off"),
+                fl!("corner-top-left"),
+                fl!("corner-top-right"),
+                fl!("corner-bottom-left"),
+                fl!("corner-bottom-right"),
+            ],
+            adding: None,
+            typed_app: String::new(),
+            new_value: 0.5,
+            open_apps: Vec::new(),
         };
 
         if app.gate.is_none() {
@@ -821,6 +1203,21 @@ impl cosmic::Application for App {
                 app.radii = radii;
                 app.pins = pins;
                 app.welcomed = welcomed;
+            }
+            match crate::desktop::open() {
+                Ok((helper, desktop)) => {
+                    app.desktop = desktop;
+                    if let Some(w) = app.writers.as_mut() {
+                        w.files = Some(helper);
+                    }
+                }
+                Err(err) => {
+                    error!(?err, "Failed to open COSMIC Files' settings");
+                    failure.get_or_insert(Failure::new(
+                        "ORB-P18",
+                        format!("{}: {err}", crate::desktop::FILES_ID),
+                    ));
+                }
             }
             app.failure = failure;
             for page in Page::ALL {
@@ -860,9 +1257,16 @@ impl cosmic::Application for App {
         if self.writers.is_none() {
             return Subscription::none();
         }
-        self.core
+        let config = self
+            .core
             .watch_config::<CosmicCompConfig>(COMP_ID)
-            .map(|update| Message::CompChanged(Box::new(update.config)))
+            .map(|update| Message::CompChanged(Box::new(update.config)));
+        // The open-app list is only needed while the add form is open.
+        if self.adding.is_some() {
+            Subscription::batch([config, open_apps().map(Message::Apps)])
+        } else {
+            config
+        }
     }
 
     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
@@ -890,6 +1294,12 @@ impl cosmic::Application for App {
                     self.save_scrolling();
                 }
             }
+            Message::Settle(i) => {
+                if let Some(v) = SETTLES.get(i) {
+                    self.config.scrolling.scroll_focus_settle = *v;
+                    self.save_scrolling();
+                }
+            }
             Message::Position(i) => {
                 if let Some(p) = POSITIONS.get(i) {
                     self.config.scrolling.new_window_position = *p;
@@ -904,10 +1314,48 @@ impl cosmic::Application for App {
                     // Same dimmed opacity the Window Layout applet uses.
                     Toggle::Dim => s.offscreen_opacity = if on { 0.6 } else { 1.0 },
                     Toggle::Indicator => s.position_indicator = on,
+                    Toggle::SwipeGlide => s.swipe_glide = on,
+                    Toggle::FocusFlash => s.focus_flash = on,
+                    Toggle::SwipeOverview => s.swipe_overview = on,
+                    Toggle::SwipeSnap => s.swipe_snap = on,
+                    Toggle::IndicatorTrack => s.indicator_style.track = on,
                     Toggle::BackdropBlur => s.backdrop_blur = on,
                     Toggle::Glass => {
                         self.config.liquid_glass.enabled = on;
                         self.save_glass();
+                        return Task::none();
+                    }
+                    Toggle::BlurTitleBars => {
+                        self.config.liquid_glass.force_title_bars = on;
+                        self.save_glass();
+                        return Task::none();
+                    }
+                    Toggle::BlurOnlyWithGlass => {
+                        self.config.liquid_glass.force_only_with_glass = on;
+                        self.save_glass();
+                        return Task::none();
+                    }
+                    Toggle::DesktopIcons | Toggle::DesktopTrash | Toggle::DesktopDrives => {
+                        let d = &mut self.desktop;
+                        match which {
+                            Toggle::DesktopIcons => d.show_content = on,
+                            Toggle::DesktopTrash => d.show_trash = on,
+                            _ => d.show_mounted_drives = on,
+                        }
+                        let desktop = self.desktop;
+                        if let Some(helper) = self.writers.as_ref().and_then(|w| w.files.as_ref())
+                            && let Err(err) = crate::desktop::save(helper, &desktop)
+                        {
+                            error!(?err, "Failed to write the desktop setting");
+                            self.fail(Failure::new(
+                                "ORB-P18",
+                                format!(
+                                    "{}/{}: {err}",
+                                    crate::desktop::FILES_ID,
+                                    crate::desktop::KEY
+                                ),
+                            ));
+                        }
                         return Task::none();
                     }
                 }
@@ -927,6 +1375,59 @@ impl cosmic::Application for App {
                 ) as u8;
                 self.save_scrolling();
             }
+            Message::HotCorner(i) => {
+                if let Some(corner) = HOT_CORNERS.get(i) {
+                    self.config.scrolling.hot_corner = *corner;
+                    self.save_scrolling();
+                }
+            }
+            Message::DimAmount(v) => {
+                self.dragging = true;
+                let dim = ((v * 20.0).round() / 20.0).clamp(0.05, 0.8);
+                self.config.scrolling.offscreen_opacity = ((1.0 - dim) * 100.0).round() / 100.0;
+                self.save_scrolling();
+            }
+            Message::Engine(i) => {
+                if let Some(engine) = ENGINES.get(i) {
+                    self.config.tiling_engine = *engine;
+                    if let Some(w) = self.writers.as_ref()
+                        && let Err(err) = w.comp.set("tiling_engine", engine)
+                    {
+                        error!(?err, "Failed to write tiling_engine");
+                        self.fail(Failure::new(
+                            "ORB-P11",
+                            format!("{COMP_ID}/tiling_engine: {err}"),
+                        ));
+                    }
+                }
+            }
+            Message::IndicatorShape(i) => {
+                if let Some(shape) = SHAPES.get(i) {
+                    self.config.scrolling.indicator_style.shape = *shape;
+                    self.save_scrolling();
+                }
+            }
+            Message::IndicatorHeight(v) => {
+                self.dragging = true;
+                let (a, b) = IndicatorStyle::HEIGHT_RANGE;
+                self.config.scrolling.indicator_style.height =
+                    (v.round() as i64).clamp(a as i64, b as i64) as u8;
+                self.save_scrolling();
+            }
+            Message::IndicatorWidth(v) => {
+                self.dragging = true;
+                let (a, b) = IndicatorStyle::WIDTH_RANGE;
+                self.config.scrolling.indicator_style.width =
+                    ((v * 20.0).round() / 20.0).clamp(a, b);
+                self.save_scrolling();
+            }
+            Message::IndicatorOffset(v) => {
+                self.dragging = true;
+                let (a, b) = IndicatorStyle::OFFSET_RANGE;
+                self.config.scrolling.indicator_style.offset =
+                    (v.round() as i64).clamp(a as i64, b as i64) as u8;
+                self.save_scrolling();
+            }
             Message::WindowOpacity(v) => {
                 self.dragging = true;
                 self.config.scrolling.window_opacity =
@@ -939,7 +1440,13 @@ impl cosmic::Application for App {
                 self.save_glass();
             }
             Message::Released => self.dragging = false,
-            Message::GlassMore => self.glass_more = !self.glass_more,
+            Message::ToggleGroup(group) => {
+                if let Some(i) = self.open_groups.iter().position(|g| *g == group) {
+                    self.open_groups.remove(i);
+                } else {
+                    self.open_groups.push(group);
+                }
+            }
             Message::Corner(target, value) => {
                 // Theme writes restyle every open app, so only on release.
                 self.radii[target.index()] = value;
@@ -962,6 +1469,77 @@ impl cosmic::Application for App {
                     .retain(|r| r.app_id != app_id);
                 self.save_rules();
             }
+            Message::RemoveBlurRule(app_id) => {
+                self.config
+                    .liquid_glass
+                    .force_rules
+                    .retain(|r| r.app_id != app_id);
+                self.save_glass();
+            }
+            Message::StartAdd(kind) => {
+                self.adding = Some(kind);
+                self.typed_app.clear();
+                self.new_value = match kind {
+                    RuleKind::Width => self.config.scrolling.new_column_width,
+                    RuleKind::Opacity => 0.9,
+                    RuleKind::Blur => 0.85,
+                };
+            }
+            Message::CancelAdd => self.adding = None,
+            Message::TypedApp(text) => self.typed_app = text,
+            Message::PickApp(app_id) => self.typed_app = app_id,
+            Message::NewValue(v) => {
+                if let Some(kind) = self.adding {
+                    let (min, max) = kind.range();
+                    self.new_value = ((v * 100.0).round() / 100.0).clamp(min, max);
+                }
+            }
+            Message::ConfirmAdd => {
+                let app_id = self.typed_app.trim().to_owned();
+                if let (Some(kind), false) = (self.adding, app_id.is_empty()) {
+                    let s = &mut self.config.scrolling;
+                    // One rule per app: adding again replaces the old value.
+                    match kind {
+                        RuleKind::Width => {
+                            s.width_rules
+                                .retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
+                            s.width_rules.push(WidthRule {
+                                app_id,
+                                width: self.new_value,
+                            });
+                        }
+                        RuleKind::Opacity => {
+                            s.opacity_rules
+                                .retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
+                            s.opacity_rules.push(OpacityRule {
+                                app_id,
+                                opacity: self.new_value,
+                            });
+                        }
+                        RuleKind::Blur => {
+                            let rules = &mut self.config.liquid_glass.force_rules;
+                            rules.retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
+                            rules.push(ForceGlassRule {
+                                app_id,
+                                opacity: self.new_value,
+                            });
+                            self.adding = None;
+                            self.save_glass();
+                            return Task::none();
+                        }
+                    }
+                    self.adding = None;
+                    self.save_rules();
+                }
+            }
+            Message::Apps(update) => match update {
+                AppsUpdate::Open(ids) => self.open_apps = ids,
+                AppsUpdate::Unavailable(err) => {
+                    // Typing an ID still works, so this isn't shown as a failure.
+                    error!(%err, "Open app list unavailable");
+                    self.open_apps.clear();
+                }
+            },
             Message::FinishWelcome => {
                 self.welcomed = true;
                 if let Some(own) = self.writers.as_ref().and_then(|w| w.own.as_ref())

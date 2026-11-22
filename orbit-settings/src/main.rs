@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod app;
+mod apps;
+mod desktop;
 mod failure;
 mod localize;
 mod pages;

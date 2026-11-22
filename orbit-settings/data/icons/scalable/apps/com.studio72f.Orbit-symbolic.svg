@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Orbit: a ringed planet, one colour. SPDX-License-Identifier: GPL-3.0-only -->
+  <defs>
+    <!-- The planet, cut where the front of the ring passes over it. -->
+    <mask id="planet-gap">
+      <rect width="16" height="16" fill="#fff"/>
+      <path transform="rotate(-22 8 8)" d="M0.8 8 A7.2 2.1 0 0 0 15.2 8" fill="none" stroke="#000" stroke-width="2.8"/>
+    </mask>
+    <!-- The back of the ring, hidden behind the planet. -->
+    <mask id="behind">
+      <rect width="16" height="16" fill="#fff"/>
+      <circle cx="8" cy="8" r="5.3" fill="#000"/>
+    </mask>
+  </defs>
+  <circle cx="8" cy="8" r="4.4" fill="#2e3436" mask="url(#planet-gap)"/>
+  <g fill="none" stroke="#2e3436" stroke-width="1.2" stroke-linecap="round">
+    <path transform="rotate(-22 8 8)" d="M0.8 8 A7.2 2.1 0 0 1 15.2 8" mask="url(#behind)"/>
+    <path transform="rotate(-22 8 8)" d="M0.8 8 A7.2 2.1 0 0 0 15.2 8"/>
+  </g>
+</svg>

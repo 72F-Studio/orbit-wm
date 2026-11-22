@@ -43,7 +43,7 @@ impl Page {
         match self {
             Page::Welcome => "starred-symbolic",
             Page::Scrolling => "view-column-symbolic",
-            Page::Appearance => "preferences-desktop-appearance-symbolic",
+            Page::Appearance => "weather-fog-symbolic",
             Page::Corners => "preferences-desktop-display-symbolic",
             Page::Rules => "view-list-symbolic",
             Page::Shortcuts => "input-keyboard-symbolic",
@@ -71,6 +71,52 @@ pub enum Knob {
     Grain,
 }
 
+/// The Glass applet's groups, in the same order and with the same sliders.
+/// Background opacity lives in the theme and stays in the applet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlassGroup {
+    Shape,
+    Light,
+    Material,
+}
+
+impl GlassGroup {
+    pub const ALL: [GlassGroup; 3] = [GlassGroup::Shape, GlassGroup::Light, GlassGroup::Material];
+
+    pub fn knobs(self) -> &'static [Knob] {
+        match self {
+            GlassGroup::Shape => &[
+                Knob::Bezel,
+                Knob::Refraction,
+                Knob::Falloff,
+                Knob::Chromatic,
+            ],
+            GlassGroup::Light => &[
+                Knob::Rim,
+                Knob::StrokeWidth,
+                Knob::LightAngle,
+                Knob::Sheen,
+                Knob::Glint,
+            ],
+            GlassGroup::Material => &[
+                Knob::Blur,
+                Knob::Saturation,
+                Knob::Brightness,
+                Knob::Contrast,
+                Knob::Grain,
+            ],
+        }
+    }
+
+    pub fn title(self) -> String {
+        match self {
+            GlassGroup::Shape => fl!("section-shape"),
+            GlassGroup::Light => fl!("section-light"),
+            GlassGroup::Material => fl!("section-material"),
+        }
+    }
+}
+
 enum Unit {
     Pixels,
     Percent,
@@ -81,21 +127,6 @@ enum Unit {
 }
 
 impl Knob {
-    /// Shown by default. The rest sit behind "More controls".
-    pub const MAIN: [Knob; 4] = [Knob::Bezel, Knob::Refraction, Knob::Rim, Knob::Blur];
-    pub const MORE: [Knob; 10] = [
-        Knob::Falloff,
-        Knob::Chromatic,
-        Knob::StrokeWidth,
-        Knob::LightAngle,
-        Knob::Sheen,
-        Knob::Glint,
-        Knob::Saturation,
-        Knob::Brightness,
-        Knob::Contrast,
-        Knob::Grain,
-    ];
-
     pub fn range(self) -> (f64, f64) {
         match self {
             Knob::Bezel => G::BEZEL_RANGE,
@@ -289,7 +320,7 @@ mod tests {
 
     #[test]
     fn every_knob_is_listed_once() {
-        let all: Vec<_> = Knob::MAIN.iter().chain(Knob::MORE.iter()).collect();
+        let all: Vec<_> = GlassGroup::ALL.iter().flat_map(|g| g.knobs()).collect();
         assert_eq!(all.len(), 14);
         for k in &all {
             assert_eq!(all.iter().filter(|x| x == &k).count(), 1);
@@ -299,7 +330,7 @@ mod tests {
     #[test]
     fn knobs_snap_into_the_compositor_range() {
         let mut g = G::default();
-        for k in Knob::MAIN.into_iter().chain(Knob::MORE) {
+        for &k in GlassGroup::ALL.iter().flat_map(|g| g.knobs()) {
             let (min, max) = k.range();
             k.set(&mut g, max + 100.0);
             assert_eq!(k.get(&g), max, "{k:?}");

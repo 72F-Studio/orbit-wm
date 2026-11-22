@@ -2,7 +2,7 @@
 Name=Orbit Settings
 Comment=Scrolling, glass, corners and shortcuts for Orbit
 Exec=orbit-settings
-Icon=preferences-desktop
+Icon=com.studio72f.Orbit
 Terminal=false
 Type=Application
 Categories=Settings;DesktopSettings;
