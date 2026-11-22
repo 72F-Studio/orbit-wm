@@ -215,6 +215,15 @@ for target in "$launcher" "$desktop"; do
     fi
 done
 
+if cmp -s -- "$SESSION_DIR/orbit-session" "$launcher" \
+    && cmp -s -- "$SESSION_DIR/orbit.desktop" "$desktop"; then
+    # Nothing changed for the login screen, so don't ask for the password.
+    orbit_note ""
+    orbit_note "Done. The login screen entry was already up to date."
+    orbit_note "Save your work, log out, choose Orbit on the login screen, and log in."
+    exit 0
+fi
+
 as_root=()
 if [ -z "$DESTDIR" ]; then
     orbit_note "Your administrator password is needed to add two files:"
