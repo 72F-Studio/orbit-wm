@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 mod app;
-mod config;
+pub mod config;
 mod localize;
 mod number_box;
 

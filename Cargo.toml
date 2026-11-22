@@ -21,6 +21,7 @@ members = [
     "cosmic-applet-a11y",
     "cosmic-applets-config",
     "orbit-applet-corners",
+    "orbit-settings",
 ]
 
 resolver = "3"

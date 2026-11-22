@@ -1,0 +1,200 @@
+app-title = Orbit Settings
+
+## Pages
+page-welcome = Welcome
+page-scrolling = Scrolling
+page-appearance = Glass and blur
+page-corners = Corners
+page-rules = Window rules
+page-shortcuts = Shortcuts
+page-about = About
+
+## Welcome
+welcome-title = Welcome to Orbit
+welcome-body = Your windows sit side by side on a strip that scrolls, so opening a new one never squeezes the others. These five moves cover most of a day.
+move-focus = Move between windows
+move-window = Move a window
+move-width = Change its width
+move-overview = See the whole strip
+move-tabs = Tab windows together
+welcome-feel = Pick how it feels
+welcome-feel-note = You can change these any time under Scrolling.
+welcome-done = Start using Orbit
+welcome-more = Every shortcut is listed under Shortcuts, and every setting has its own page.
+whats-new = What's new
+whats-new-glass = Liquid glass: panels, menus and apps bend the background at their edges and catch light along the rim.
+whats-new-try = Try it
+
+## Scrolling
+new-window-width = New window width
+custom-width = Custom ({ $value })
+centering = When focus moves
+centering-note = Super + Alt + C changes it for one workspace until you log out.
+centering-lazy = Scroll as needed
+centering-always = Centre
+centering-on-overflow = Centre if hidden
+new-window-position = New windows open
+position-after-focused = Next to focused
+position-end = At the end
+center-single-column = Centre a lone window
+focus-follows-scroll = Focus the window you scroll to
+focus-follows-scroll-note = Touchpad panning moves focus along with the view.
+focus-scroll-threshold = Once this much of it is on screen
+dim-offscreen = Dim windows partly off screen
+position-indicator = Show position bar
+position-indicator-note = A thin bar shows which part of the strip is on screen.
+section-layout = Layout
+section-new-windows = New windows
+section-focus = Focus and scrolling
+reset-scrolling = Reset scrolling to Orbit defaults
+
+## Glass and blur
+section-blur = Desktop blur
+backdrop-blur = Blur the desktop behind windows
+blur-strength = Blur strength
+window-opacity = Window opacity
+window-opacity-note = Below 100 % the blurred desktop shows through tiled windows.
+section-glass = Liquid glass
+liquid-glass = Liquid glass
+liquid-glass-note = Blurred panels, menus and apps bend the background at their edges and catch light along the rim. Changes show as you drag.
+more-controls = More controls
+fewer-controls = Fewer controls
+glass-elsewhere = Background opacity and per-app glass are in the Glass applet for now.
+bezel = Edge width
+bezel-note = How far in from the edge the glass curves.
+refraction = Bend
+refraction-note = How far the background shifts at the very edge.
+falloff = Bend falloff
+falloff-note = Low spreads the bend wide and soft. High keeps it tight to the edge.
+chromatic = Colour split
+chromatic-note = Red and blue fringes where the glass bends most.
+rim = Stroke
+rim-note = Brightness of the lit edge.
+stroke-width = Stroke width
+stroke-width-note = How thick the lit edge is.
+light-angle = Light angle
+light-angle-note = Where the light comes from. 0° is straight above.
+sheen = Sheen
+sheen-note = Soft glow just inside the lit edge.
+glint = Opposite glint
+glint-note = Light on the edge facing away from it.
+glass-blur = Blur
+glass-blur-note = How much the background is blurred. Clear is none.
+clear = Clear
+saturation = Vibrancy
+saturation-note = Colour boost for what shows through.
+brightness = Brightness
+brightness-note = Lighter or darker glass.
+contrast = Contrast
+contrast-note = Contrast of what shows through.
+grain = Grain
+grain-note = Fine noise that hides banding in soft gradients.
+reset-glass = Reset glass to Orbit defaults
+
+## Corners
+corners-note = Changing Roundness in COSMIC Settings replaces these. The Corners applet puts your values back while it's in the panel.
+section-bars = Panel and dock
+section-theme = Everything else
+corner-dock = Dock
+corner-panel = Top panel
+corner-buttons = Buttons
+corner-buttons-note = Toggles, sliders and search fields
+corner-popups = Menus and dialogs
+corner-windows = Windows
+corner-windows-note = Also text fields and lists
+corner-applet-popups = Applet popups
+corner-applet-popups-note = And tooltips
+corner-cards = Cards
+corner-cards-note = Small details
+pill = Pill
+
+## Window rules
+rules-intro = Press Super + Alt + W on a window to open that app at its current width from now on.
+section-width-rules = Per-app widths
+width-rules-empty = No per-app widths yet. Apps open at your new window width.
+section-opacity-rules = Per-app opacity
+opacity-rules-empty = No per-app opacity yet. Every tiled window uses your window opacity.
+remove = Remove
+
+## Shortcuts
+shortcuts-intro = Rebind any of these in COSMIC Settings, under Keyboard, as a custom shortcut that runs an orbit command.
+section-move = Move around
+section-arrange = Arrange
+section-size = Size
+sc-focus = Focus the column to the left or right
+sc-scroll = Scroll the view one column
+sc-first-last = Focus the first or last column
+sc-by-number = Focus column 1 to 9
+sc-overview = Overview of the whole strip
+sc-move-window = Move the window left or right
+sc-move-column = Move the whole column
+sc-move-ends = Move the column to the start or end
+sc-center = Centre the focused column
+sc-squeeze = Squeeze a neighbour on screen
+sc-tabs = Tab windows together
+sc-scratch = Hide or show floating windows
+sc-cycle-width = Cycle the column width
+sc-full-width = Full width and back
+sc-equal = Equal widths on screen
+sc-fill = Widen into free space
+sc-remember = Remember this app's width
+sc-centering = Change this workspace's scrolling
+
+## About
+about-body = Orbit is a fork of cosmic-comp that adds a scrolling layout. It picks up the scrolling prototype by miguel-das, which had stopped getting updates. It is not a System76 project.
+version = Version
+licence = Licence
+report-problem = Report a problem
+show-welcome = Show welcome again
+
+## Failures
+view-more = View more
+view-less = View less
+error-code = Error code: { $code }
+report = Report on GitHub
+report-note = Opens a new issue with the code and details above. Nothing is sent until you submit it.
+dismiss = Dismiss
+
+p01-headline = Log in to an Orbit session
+p01-description = Orbit Settings only works inside Orbit. Log out, pick Orbit at the login screen, and log in again.
+p01-why = This desktop isn't COSMIC, so Orbit's compositor isn't running and nothing set here would take effect.
+
+p02-headline = Log in to an Orbit session
+p02-description = Orbit Settings only works inside Orbit. Log out, pick Orbit at the login screen, and log in again.
+p02-why = This is a normal COSMIC session. Orbit's settings live in files the normal COSMIC desktop also reads, so they can only be changed from Orbit.
+
+p03-headline = Orbit isn't running
+p03-description = This session started as Orbit, but Orbit's compositor isn't the one running. Log out and log in to Orbit again. If it keeps happening, report it.
+p03-why = The Orbit session starts the normal COSMIC compositor instead when Orbit's own one is missing.
+
+p10-headline = Orbit's settings couldn't be opened
+p10-description = Nothing can be changed until they open. Close Orbit Settings and open it again. If it keeps happening, report it.
+p10-why = Opening the compositor's settings failed.
+
+p11-headline = Scrolling didn't change
+p11-description = The new setting wasn't saved. Try again. If it keeps happening, report it.
+p11-why = Writing the compositor's scrolling settings failed.
+
+p12-headline = Glass didn't change
+p12-description = The new setting wasn't saved. Try again. If it keeps happening, report it.
+p12-why = Writing the liquid glass setting failed.
+
+p13-headline = Roundness wasn't saved
+p13-description = Your theme kept its old corners. Try again, or close COSMIC Settings first if it's open.
+p13-why = Reading or writing the theme's corner radii failed.
+
+p14-headline = Panel or dock corners weren't saved
+p14-description = The bar kept its old corners. Try again. If it keeps happening, report it.
+p14-why = Writing the panel's or dock's border radius failed.
+
+p15-headline = Your corners won't be put back
+p15-description = The corners changed, but the Corners applet won't know to restore them if COSMIC Settings overwrites them. Try again.
+p15-why = Saving the Corners applet's pinned values failed.
+
+p16-headline = A window rule wasn't removed
+p16-description = The rule is still there. Try again. If it keeps happening, report it.
+p16-why = Writing the compositor's window rules failed.
+
+p17-headline = Orbit Settings couldn't save its own preferences
+p17-description = Your Orbit settings are fine. Orbit Settings may show the welcome again next time.
+p17-why = Saving Orbit Settings' own config failed.
