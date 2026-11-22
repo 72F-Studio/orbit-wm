@@ -108,6 +108,10 @@ CORNERS_SRC="$APPLETS_DIR/orbit-applet-corners"
 CORNERS_BIN="$APPLETS_DIR/target/$PROFILE/orbit-applet-corners"
 applet_packages=(-p cosmic-applet-tiling)
 [ -f "$CORNERS_SRC/Cargo.toml" ] && applet_packages+=(-p orbit-applet-corners)
+# Optional too: checkouts from before Orbit Settings.
+SETTINGS_SRC="$APPLETS_DIR/orbit-settings"
+SETTINGS_BIN="$APPLETS_DIR/target/$PROFILE/orbit-settings"
+[ -f "$SETTINGS_SRC/Cargo.toml" ] && applet_packages+=(-p orbit-settings)
 
 if [ "$BUILD" = true ]; then
     orbit_step "Building the Orbit compositor ($PROFILE)"
@@ -166,6 +170,14 @@ install_prefix() {
                 >"$stage/share/applications/com.studio72f.OrbitCorners.desktop" || return 1
             install -m 0644 "$CORNERS_SRC"/data/icons/scalable/apps/com.studio72f.OrbitCorners*.svg \
                 "$stage/share/icons/hicolor/scalable/apps/" || return 1
+        fi
+        # A normal app, so it keeps its Settings category. The prefix's
+        # share folder is only on XDG_DATA_DIRS inside Orbit sessions, so the
+        # launcher entry only shows up there.
+        if [ -x "$SETTINGS_BIN" ]; then
+            install -m 0755 "$SETTINGS_BIN" "$stage/bin/orbit-settings" || return 1
+            install -m 0644 "$SETTINGS_SRC/data/com.studio72f.OrbitSettings.desktop" \
+                "$stage/share/applications/com.studio72f.OrbitSettings.desktop" || return 1
         fi
     fi
     {
