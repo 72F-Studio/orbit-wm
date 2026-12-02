@@ -190,11 +190,17 @@ wants settings && [ -f "$SETTINGS_SRC/Cargo.toml" ] && applet_packages+=(-p orbi
 WALLPAPER_BIN="$WALLPAPER_DIR/target/$PROFILE/cosmic-bg"
 WALLPAPER_CLI="$WALLPAPER_DIR/target/$PROFILE/orbit-wallpaper"
 
+# rustup picks the Rust version from the folder it runs in, and each project
+# pins its own, so build from inside that project.
+build_in() { # folder, cargo build arguments
+    (cd -- "$1" && shift && cargo build --locked "${profile_flag[@]}" "$@")
+}
+
 if [ "$BUILD" = true ]; then
   if [ "$WANT_SESSION" = true ]; then
     orbit_step "Building the Orbit compositor ($PROFILE)"
     [ "$PROFILE" = release ] && orbit_note "The first release build can take 10 minutes or more."
-    cargo build --locked "${profile_flag[@]}" --manifest-path "$COMP_ROOT/Cargo.toml" \
+    build_in "$COMP_ROOT" \
         || orbit_fail ORB-I04 "The compositor didn't build" \
             "Compiling Orbit's compositor failed. Make sure the build libraries are installed (on Arch-based systems: sudo pacman -S --needed base-devel libinput libxkbcommon mesa libdisplay-info seatd pixman), then try again. The compiler output above says which part failed." \
             "cargo build exited with status $? (profile $PROFILE)"
@@ -204,7 +210,7 @@ if [ "$BUILD" = true ]; then
         # The applets take cosmic-comp-config from ../compositor by path, so
         # they always agree with the compositor being installed.
         applet_status=0
-        cargo build --locked "${profile_flag[@]}" --manifest-path "$APPLETS_DIR/Cargo.toml" \
+        build_in "$APPLETS_DIR" \
             "${applet_packages[@]}" || applet_status=$?
         [ "$applet_status" -eq 0 ] || orbit_fail ORB-I05 "The Window Layout applet didn't build" \
             "Compiling the panel applets failed. You can install without them using --no-applet; the panel then keeps COSMIC's own layout applet." \
@@ -213,7 +219,7 @@ if [ "$BUILD" = true ]; then
     if [ "$WALLPAPER" = true ]; then
         orbit_step "Building the wallpaper service ($PROFILE)"
         wallpaper_status=0
-        cargo build --locked "${profile_flag[@]}" --manifest-path "$WALLPAPER_DIR/Cargo.toml" || wallpaper_status=$?
+        build_in "$WALLPAPER_DIR" || wallpaper_status=$?
         [ "$wallpaper_status" -eq 0 ] || orbit_fail ORB-I13 "The wallpaper service didn't build" \
             "Compiling the live wallpaper service failed. It needs the EGL, Wayland and dav1d development files (on Arch-based systems: sudo pacman -S --needed mesa wayland dav1d). You can leave it out with --only and the other parts." \
             "cargo build exited with status $wallpaper_status (profile $PROFILE)"

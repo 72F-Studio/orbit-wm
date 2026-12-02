@@ -132,6 +132,16 @@ class SessionScripts(unittest.TestCase):
         self.assertFalse((self.prefix / "bin/stale").exists())
         self.assertFalse((self.home / ".local/share/orbit/prefix.new").exists())
 
+    def test_each_project_builds_from_its_own_folder(self):
+        # rustup reads the pinned Rust version from the working folder, so
+        # building from the repository root would use the wrong one.
+        write_exe(self.stubs / "cargo", f'#!/bin/sh\necho "cargo in $PWD" >>"{self.calls}"\n')
+        result = self.run_script("install.sh", "--debug", "--build-only")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        calls = self.calls.read_text()
+        for folder in ("compositor", "applets", "wallpaper"):
+            self.assertIn(f"cargo in {self.tmp / 'dev dir' / folder}\n", calls)
+
     def test_list_names_every_part(self):
         result = self.run_script("install.sh", "--list")
         self.assertEqual(result.returncode, 0)
