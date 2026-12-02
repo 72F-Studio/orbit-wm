@@ -23,7 +23,7 @@ Everything else in COSMIC still works, including window stacks (Super+S), which 
 - The scrolling layout: column widths, centering, focus that follows a touchpad swipe, an overview of the whole strip, a position bar, and per-app width rules. The full list is in [docs/roadmap.md](compositor/docs/roadmap.md).
 - Corner radius controls for windows, the panel, the dock and the theme.
 - Transparent windows, blur behind them, and a liquid glass effect.
-- Live wallpapers: shaders playing behind your windows, which look best through transparent ones. They pause on battery and behind fullscreen apps.
+- Live wallpapers: shaders and videos playing behind your windows, which look best through transparent ones. They pause on battery and behind fullscreen apps.
 - **Orbit Settings**, one window for all of it.
 
 It's built on Smithay and libcosmic, the same pieces COSMIC uses, so it looks and behaves like the rest of the desktop.
