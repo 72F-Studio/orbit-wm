@@ -14,9 +14,9 @@ unchanged.
 
 Orbit's code lives in `src/live/` and `src/cli.rs`, with small hooks in
 `src/main.rs` marked `// Orbit:`. It adds a GPU subsurface above each
-display's static wallpaper that plays a shader, the `orbit-wallpaper`
+display's static wallpaper that plays a shader or a video, the `orbit-wallpaper`
 command, and the bundled shaders in `data/shaders/`, which Orbit wrote.
 
 | Date       | Change                                                       |
 |------------|--------------------------------------------------------------|
-| 2026-12-02 | Imported upstream `epoch-1.12.0`; live shader wallpapers added. |
+| 2026-12-02 | Imported upstream `epoch-1.12.0`; live shader and video wallpapers added. |

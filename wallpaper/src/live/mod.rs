@@ -13,23 +13,32 @@ pub mod config;
 pub mod gl;
 pub mod power;
 pub mod toplevels;
+pub mod video;
 
 use crate::CosmicBg;
 use config::{LiveConfig, LiveError, LiveSource};
 use khronos_egl as egl;
+use sctk::reexports::calloop::RegistrationToken;
+use sctk::reexports::calloop::ping::make_ping;
 use sctk::reexports::calloop::timer::{TimeoutAction, Timer};
-use sctk::reexports::client::Proxy;
 use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::protocol::wl_subsurface::WlSubsurface;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
+use sctk::reexports::client::{Proxy, QueueHandle};
 use sctk::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport;
+use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wayland_egl::WlEglSurface;
 
 #[derive(Debug, Default)]
 pub struct Live {
     pub config: LiveConfig,
-    gl: Option<gl::Gl>,
+    /// The playing video. Before `gl`, so it's dropped first.
+    video: Option<video::Video>,
+    /// The event source that mpv wakes when a frame is ready.
+    video_wakeup: Option<RegistrationToken>,
+    /// Boxed, because libmpv keeps a pointer to it.
+    gl: Option<Box<gl::Gl>>,
     /// Set after EGL failed once, so it isn't retried every frame.
     gl_failed: bool,
     program: Option<gl::Program>,
@@ -58,7 +67,16 @@ struct LiveSurface {
     /// A frame callback is outstanding: the compositor hasn't shown the last
     /// frame yet.
     waiting: bool,
+    /// When the outstanding frame was sent.
+    sent: Instant,
+    /// A video frame is ready that this display hasn't shown.
+    stale: bool,
 }
+
+/// How often to check whether a video should pause.
+const VIDEO_CHECK: Duration = Duration::from_millis(500);
+/// A display that hasn't shown a frame for this long is hidden.
+const HIDDEN_AFTER: Duration = Duration::from_secs(1);
 
 impl std::fmt::Debug for LiveSurface {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -67,6 +85,19 @@ impl std::fmt::Debug for LiveSurface {
             .field("logical", &self.logical)
             .field("buffer", &self.buffer)
             .finish_non_exhaustive()
+    }
+}
+
+impl LiveSurface {
+    /// Send what was drawn, and ask to be told when it's shown.
+    fn present(&mut self, gl: &gl::Gl, qh: &QueueHandle<CosmicBg>) {
+        self.surface.frame(qh, self.surface.clone());
+        self.waiting = true;
+        self.sent = Instant::now();
+        if let Err(err) = gl.egl.swap_buffers(gl.display, self.egl_surface) {
+            tracing::warn!(?err, "eglSwapBuffers failed");
+            self.waiting = false;
+        }
     }
 }
 
@@ -105,7 +136,7 @@ impl CosmicBg {
         if self.live.gl.is_none() && !self.live.gl_failed {
             let display = self.connection.backend().display_ptr().cast();
             match gl::Gl::new(display) {
-                Ok(gl) => self.live.gl = Some(gl),
+                Ok(gl) => self.live.gl = Some(Box::new(gl)),
                 Err(err) => {
                     tracing::error!(
                         code = err.code,
@@ -122,7 +153,7 @@ impl CosmicBg {
         }
 
         if self.live.program_source != self.live.config.source {
-            self.live_build_program();
+            self.live_load();
         }
         if self.live.program.is_none() {
             self.live_clear_surfaces();
@@ -159,7 +190,12 @@ impl CosmicBg {
         }
         self.live.surfaces = kept;
 
-        let render_scale = self.live.config.render_scale;
+        // Scaling down saves shader work. A video is decoded at its own size
+        // either way, so it gets every pixel.
+        let render_scale = match self.live.config.source {
+            Some(LiveSource::Video(_)) => 1.0,
+            _ => self.live.config.render_scale,
+        };
         for (output, parent, logical, scale) in layers {
             let buffer = buffer_size(logical, scale, render_scale);
             if let Some(existing) = self.live.surfaces.iter_mut().find(|s| s.parent == parent) {
@@ -170,6 +206,7 @@ impl CosmicBg {
                         .set_destination(logical.0 as i32, logical.1 as i32);
                     existing.logical = logical;
                     existing.buffer = buffer;
+                    existing.stale = true;
                 }
                 continue;
             }
@@ -187,44 +224,79 @@ impl CosmicBg {
         }
     }
 
-    fn live_build_program(&mut self) {
-        let Some(gl) = self.live.gl.as_ref() else {
-            return;
-        };
-        if let Some(old) = self.live.program.take() {
-            old.delete(&gl.gl);
-        }
+    /// Load what the settings ask for, replacing what played before.
+    fn live_load(&mut self) {
+        self.live_unload();
         self.live.program_source = self.live.config.source.clone();
-        let Some(LiveSource::Shader(path)) = &self.live.config.source else {
-            return;
+        let loaded = match self.live.config.source.clone() {
+            Some(LiveSource::Shader(path)) => self.live_load_shader(&path),
+            Some(LiveSource::Video(path)) => self.live_load_video(&path),
+            None => Ok(()),
         };
-        let text = match std::fs::read_to_string(path) {
-            Ok(text) => text,
-            Err(err) => {
-                let err = LiveError {
-                    code: "ORB-L03".into(),
-                    detail: format!("reading {}: {err}", path.display()),
-                };
-                tracing::error!(code = err.code, detail = err.detail, "shader unreadable");
-                config::report_error(Some(&err));
-                return;
-            }
+        if let Err(err) = &loaded {
+            tracing::error!(
+                code = err.code,
+                detail = err.detail,
+                "live wallpaper can't play"
+            );
+            self.live_unload();
+            // Remember it, so it isn't retried on every display change.
+            self.live.program_source = self.live.config.source.clone();
+        }
+        config::report_error(loaded.err().as_ref());
+    }
+
+    fn live_load_shader(&mut self, path: &Path) -> Result<(), LiveError> {
+        let Some(gl) = self.live.gl.as_ref() else {
+            return Ok(());
         };
-        let _ = gl
-            .egl
-            .make_current(gl.display, None, None, Some(gl.context));
-        match gl::Program::new(&gl.gl, &gl::fragment_source(&text)) {
-            Ok(program) => {
-                self.live.program = Some(program);
-                self.live.started = Some(Instant::now());
-                self.live.frame = 0;
-                config::report_error(None);
+        let text = std::fs::read_to_string(path).map_err(|err| LiveError {
+            code: "ORB-L03".into(),
+            detail: format!("reading {}: {err}", path.display()),
+        })?;
+        gl.make_surfaceless();
+        self.live.program = Some(gl::Program::new(&gl.gl, &gl::fragment_source(&text))?);
+        self.live.started = Some(Instant::now());
+        self.live.frame = 0;
+        Ok(())
+    }
+
+    fn live_load_video(&mut self, path: &Path) -> Result<(), LiveError> {
+        let Some(gl) = self.live.gl.as_ref() else {
+            return Ok(());
+        };
+        gl.make_surfaceless();
+        self.live.program = Some(gl::Program::new(&gl.gl, gl::VIDEO_FRAGMENT)?);
+        let failed = |detail: String| LiveError {
+            code: "ORB-L07".into(),
+            detail,
+        };
+        let (ping, source) = make_ping().map_err(|err| failed(format!("eventfd: {err}")))?;
+        let token = self
+            .loop_handle
+            .insert_source(source, |(), (), state| state.live_video_frame())
+            .map_err(|err| failed(format!("event loop: {err}")))?;
+        self.live.video_wakeup = Some(token);
+        let display = self.connection.backend().display_ptr().cast();
+        self.live.video = Some(video::Video::new(gl, display, path, ping)?);
+        Ok(())
+    }
+
+    /// Free the shader or video, keeping the surfaces.
+    fn live_unload(&mut self) {
+        if let Some(gl) = self.live.gl.as_ref() {
+            gl.make_surfaceless();
+            if let Some(video) = self.live.video.take() {
+                video.delete(gl);
             }
-            Err(err) => {
-                tracing::error!(code = err.code, detail = err.detail, path = %path.display(), "shader failed to build");
-                config::report_error(Some(&err));
+            if let Some(program) = self.live.program.take() {
+                program.delete(&gl.gl);
             }
         }
+        if let Some(token) = self.live.video_wakeup.take() {
+            self.loop_handle.remove(token);
+        }
+        self.live.program_source = None;
     }
 
     fn live_new_surface(
@@ -294,6 +366,8 @@ impl CosmicBg {
             logical,
             buffer,
             waiting: false,
+            sent: Instant::now(),
+            stale: true,
         })
     }
 
@@ -317,18 +391,10 @@ impl CosmicBg {
         }
     }
 
-    /// Remove every live surface and the GL program.
+    /// Remove every live surface and what played on them.
     fn live_clear(&mut self) {
         self.live_clear_surfaces();
-        if let Some(gl) = self.live.gl.as_ref()
-            && let Some(program) = self.live.program.take()
-        {
-            let _ = gl
-                .egl
-                .make_current(gl.display, None, None, Some(gl.context));
-            program.delete(&gl.gl);
-        }
-        self.live.program_source = None;
+        self.live_unload();
     }
 
     fn live_start_ticking(&mut self) {
@@ -342,6 +408,10 @@ impl CosmicBg {
                 if state.live.surfaces.is_empty() {
                     state.live.ticking = false;
                     return TimeoutAction::Drop;
+                }
+                if state.live.video.is_some() {
+                    state.live_video_check();
+                    return TimeoutAction::ToDuration(VIDEO_CHECK);
                 }
                 state.live_tick();
                 TimeoutAction::ToDuration(Duration::from_secs_f64(
@@ -412,17 +482,98 @@ impl CosmicBg {
                     date: [0.0, 0.0, 0.0, seconds_of_day],
                 },
             );
-            surface.surface.frame(&self.qh, surface.surface.clone());
-            surface.waiting = true;
-            if let Err(err) = gl.egl.swap_buffers(gl.display, surface.egl_surface) {
-                tracing::warn!(?err, "eglSwapBuffers failed");
-                surface.waiting = false;
-            }
+            surface.present(gl, &self.qh);
             drew = true;
         }
         if drew {
             self.live.frame = self.live.frame.wrapping_add(1);
             self.live.last_frame = Some(now);
+        }
+    }
+
+    /// Stop a video that failed, and pause one nobody can see.
+    fn live_video_check(&mut self) {
+        if let Some(err) = self.live.video.as_mut().and_then(video::Video::problem) {
+            tracing::error!(
+                code = err.code,
+                detail = err.detail,
+                "video wallpaper stopped"
+            );
+            config::report_error(Some(&err));
+            let source = self.live.program_source.clone();
+            self.live_clear();
+            // Remember it, so the same file isn't retried until it changes.
+            self.live.program_source = source;
+            return;
+        }
+        let hidden = self.live.surfaces.iter().all(|s| {
+            (s.waiting && s.sent.elapsed() > HIDDEN_AFTER)
+                || (self.live.config.pause_when_fullscreen
+                    && self.live.fullscreen_outputs.contains(&s.output))
+        });
+        let paused = hidden || self.live_paused_everywhere();
+        if let Some(video) = self.live.video.as_mut() {
+            video.set_paused(paused);
+        }
+    }
+
+    /// mpv may have a new frame.
+    fn live_video_frame(&mut self) {
+        let (Some(gl), Some(video)) = (self.live.gl.as_ref(), self.live.video.as_mut()) else {
+            return;
+        };
+        // One texture, as large as the largest display needs.
+        let Some(size) = self
+            .live
+            .surfaces
+            .iter()
+            .map(|s| s.buffer)
+            .max_by_key(|(w, h)| i64::from(*w) * i64::from(*h))
+        else {
+            return;
+        };
+        gl.make_surfaceless();
+        if video.render(gl, size) {
+            for surface in &mut self.live.surfaces {
+                surface.stale = true;
+            }
+            self.live_video_present();
+        }
+    }
+
+    /// Show the current video frame on displays that are ready for it.
+    fn live_video_present(&mut self) {
+        let (Some(gl), Some(program), Some(target)) = (
+            self.live.gl.as_ref(),
+            self.live.program.as_ref(),
+            self.live.video.as_ref().and_then(video::Video::target),
+        ) else {
+            return;
+        };
+        for surface in &mut self.live.surfaces {
+            if surface.waiting || !surface.stale {
+                continue;
+            }
+            if self.live.config.pause_when_fullscreen
+                && self.live.fullscreen_outputs.contains(&surface.output)
+            {
+                continue;
+            }
+            if gl
+                .egl
+                .make_current(
+                    gl.display,
+                    Some(surface.egl_surface),
+                    Some(surface.egl_surface),
+                    Some(gl.context),
+                )
+                .is_err()
+            {
+                continue;
+            }
+            program.draw_video(&gl.gl, target, surface.buffer);
+            surface.present(gl, &self.qh);
+            surface.stale = false;
         }
     }
 
@@ -435,6 +586,8 @@ impl CosmicBg {
             .find(|s| s.surface == *surface)
         {
             live.waiting = false;
+            // A video frame may have come while this display was busy.
+            self.live_video_present();
             true
         } else {
             false

@@ -24,15 +24,18 @@ pub const LAST_ERROR: &str = "last-error";
 pub enum LiveSource {
     /// A fragment shader. Shadertoy's `mainImage` form or a full shader.
     Shader(PathBuf),
+    /// A video file, looped without sound.
+    Video(PathBuf),
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveConfig {
     /// `None` shows COSMIC's static wallpaper only.
     pub source: Option<LiveSource>,
-    /// Frames per second, 1 to 144.
+    /// Frames per second for shaders, 1 to 144. Videos keep their own rate.
     pub fps: u32,
-    /// Fraction of the display's pixels the shader renders, 0.25 to 1.
+    /// Fraction of the display's pixels a shader renders, 0.25 to 1. Videos
+    /// use all of them.
     pub render_scale: f32,
     pub pause_on_battery: bool,
     pub pause_when_fullscreen: bool,

@@ -81,13 +81,14 @@ PATH. The installer checks and warns (`ORB-W04`) when it doesn't.
 ### Live wallpapers
 
 The wallpaper part replaces COSMIC's wallpaper service with a copy that can
-play a shader on top of your wallpaper. The static wallpaper is still set in
-COSMIC Settings and shows underneath, while a shader starts and when it's
-off.
+play a shader or a video on top of your wallpaper. The static wallpaper is
+still set in COSMIC Settings and shows underneath, while a live one starts and
+when it's off.
 
 ```bash
 orbit-wallpaper list            # the bundled shaders
 orbit-wallpaper shader drift    # play one, by name or by file path
+orbit-wallpaper video clip.mp4  # loop a video, without sound
 orbit-wallpaper off             # static wallpaper only
 orbit-wallpaper status          # current settings and the last problem
 ```
@@ -96,10 +97,14 @@ Most shaders from Shadertoy paste in unchanged: save the code as a `.glsl`
 file and pass its path. Shaders that read textures (`iChannel0` to `3`)
 see black for now.
 
+Videos play through mpv, so install it first (on Arch-based systems:
+`sudo pacman -S mpv`). Anything mpv can open works. A video fills the display,
+cropping what doesn't fit, and uses the graphics card to decode when mpv can.
+
 | Setting | Command | Default |
 |---|---|---|
-| Frames per second | `orbit-wallpaper fps 30` | 30 |
-| Share of the display's pixels drawn | `orbit-wallpaper scale 0.5` | 0.5 |
+| Frames per second, shaders only | `orbit-wallpaper fps 30` | 30 |
+| Share of the display's pixels drawn, shaders only | `orbit-wallpaper scale 0.5` | 0.5 |
 | Pause on battery | `orbit-wallpaper battery on` | On |
 | Pause behind a fullscreen window | `orbit-wallpaper fullscreen on` | On |
 
@@ -296,9 +301,13 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-L03 | Live wallpaper: the shader file couldn't be read              |
 | ORB-L04 | Live wallpaper: the shader didn't compile; the detail has the compiler's message |
 | ORB-L05 | Live wallpaper: the display's drawing surface couldn't be made |
+| ORB-L06 | Live wallpaper: mpv's library (`libmpv.so.2`) couldn't be loaded; install mpv |
+| ORB-L07 | Live wallpaper: the video player couldn't start              |
+| ORB-L08 | Live wallpaper: mpv can't play the file; the detail says why  |
 | ORB-L10 | `orbit-wallpaper`: its settings couldn't be opened            |
 | ORB-L11 | `orbit-wallpaper`: no shader file or bundled shader by that name |
 | ORB-L12 | `orbit-wallpaper`: a setting wasn't saved                     |
+| ORB-L13 | `orbit-wallpaper`: there's no video file at that path         |
 | ORB-C01 | Corners applet: a bar's settings store couldn't be opened |
 | ORB-C02 | Corners applet: a bar's corner radius couldn't be read     |
 | ORB-C03 | Corners applet: writing a bar's corner radius failed       |

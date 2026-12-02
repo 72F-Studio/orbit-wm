@@ -15,11 +15,12 @@ const USAGE: &str = "Usage: orbit-wallpaper <command>
 
 Commands:
   shader <file|name>   Play a shader. A name picks a bundled shader.
+  video <file>         Loop a video, without sound. Needs mpv installed.
   off                  Show the static wallpaper only.
   list                 List the bundled shaders.
   status               Show the current settings and any problem.
-  fps <1-144>          Frames per second (default 30).
-  scale <0.25-1>       Share of the display's pixels to render (default 0.5).
+  fps <1-144>          Frames per second for shaders (default 30).
+  scale <0.25-1>       Share of the display's pixels shaders draw (default 0.5).
   battery <on|off>     Pause on battery (default on).
   fullscreen <on|off>  Pause behind fullscreen windows (default on).
 
@@ -124,7 +125,9 @@ fn main() -> ExitCode {
         Some("status") => {
             let live = LiveConfig::load(&config);
             match &live.source {
-                Some(LiveSource::Shader(path)) => println!("Playing: {}", path.display()),
+                Some(LiveSource::Shader(path) | LiveSource::Video(path)) => {
+                    println!("Playing: {}", path.display())
+                }
                 None => println!("Playing: nothing (static wallpaper only)"),
             }
             println!("Frames per second: {}", live.fps);
@@ -176,6 +179,27 @@ fn main() -> ExitCode {
                 }
             };
             config.set(config::SOURCE, Some(LiveSource::Shader(path)))
+        }
+        Some("video") => {
+            let Some(value) = value else {
+                eprintln!("{USAGE}");
+                return ExitCode::from(2);
+            };
+            match std::fs::canonicalize(value) {
+                Ok(path) if path.is_file() => {
+                    config.set(config::SOURCE, Some(LiveSource::Video(path)))
+                }
+                _ => {
+                    return fail(Failure {
+                        headline: "Video not found",
+                        advice: format!(
+                            "There's no file at {value}. Check the path, and put quotes around it if it has spaces."
+                        ),
+                        code: "ORB-L13",
+                        detail: format!("path: {value}"),
+                    });
+                }
+            }
         }
         Some("fps") => match value
             .and_then(|v| v.parse::<u32>().ok())

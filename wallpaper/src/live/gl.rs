@@ -93,6 +93,15 @@ impl Gl {
     }
 }
 
+impl Gl {
+    /// Make the context current without a display's surface.
+    pub fn make_surfaceless(&self) {
+        let _ = self
+            .egl
+            .make_current(self.display, None, None, Some(self.context));
+    }
+}
+
 impl Drop for Gl {
     fn drop(&mut self) {
         let _ = self.egl.make_current(self.display, None, None, None);
@@ -257,6 +266,97 @@ impl Program {
         unsafe {
             gl.delete_vertex_array(self.vertex_array);
             gl.delete_program(self.program);
+        }
+    }
+}
+
+/// The texture a video frame is drawn into, and the program that puts it on a
+/// display.
+#[derive(Debug)]
+pub struct VideoTarget {
+    framebuffer: glow::Framebuffer,
+    texture: glow::Texture,
+    pub size: (i32, i32),
+}
+
+impl VideoTarget {
+    pub fn new(gl: &glow::Context, size: (i32, i32)) -> Option<Self> {
+        unsafe {
+            let texture = gl.create_texture().ok()?;
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_storage_2d(glow::TEXTURE_2D, 1, glow::RGBA8, size.0, size.1);
+            for (name, value) in [
+                (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+                (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
+                (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
+                (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
+            ] {
+                gl.tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
+            }
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            let Ok(framebuffer) = gl.create_framebuffer() else {
+                gl.delete_texture(texture);
+                return None;
+            };
+            gl.bind_framebuffer(glow::FRAMEBUFFER, Some(framebuffer));
+            gl.framebuffer_texture_2d(
+                glow::FRAMEBUFFER,
+                glow::COLOR_ATTACHMENT0,
+                glow::TEXTURE_2D,
+                Some(texture),
+                0,
+            );
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            Some(Self {
+                framebuffer,
+                texture,
+                size,
+            })
+        }
+    }
+
+    pub fn framebuffer_id(&self) -> i32 {
+        self.framebuffer.0.get() as i32
+    }
+
+    pub fn delete(self, gl: &glow::Context) {
+        unsafe {
+            gl.delete_framebuffer(self.framebuffer);
+            gl.delete_texture(self.texture);
+        }
+    }
+}
+
+/// Draws the video texture so it fills a display, cropping what doesn't fit.
+pub const VIDEO_FRAGMENT: &str = "#version 300 es
+precision highp float;
+uniform sampler2D iChannel0;
+uniform vec3 iResolution;
+out vec4 color;
+void main() {
+    vec2 video = vec2(textureSize(iChannel0, 0));
+    vec2 uv = gl_FragCoord.xy / iResolution.xy;
+    vec2 fit = iResolution.xy / video;
+    uv = (uv - 0.5) * fit / max(fit.x, fit.y) + 0.5;
+    color = vec4(texture(iChannel0, uv).rgb, 1.0);
+}
+";
+
+impl Program {
+    /// Draw a video frame with a program built from [`VIDEO_FRAGMENT`].
+    pub fn draw_video(&self, gl: &glow::Context, target: &VideoTarget, size: (i32, i32)) {
+        unsafe {
+            gl.bind_framebuffer(glow::FRAMEBUFFER, None);
+            gl.viewport(0, 0, size.0, size.1);
+            gl.use_program(Some(self.program));
+            gl.bind_vertex_array(Some(self.vertex_array));
+            gl.active_texture(glow::TEXTURE0);
+            gl.bind_texture(glow::TEXTURE_2D, Some(target.texture));
+            gl.uniform_3_f32(self.resolution.as_ref(), size.0 as f32, size.1 as f32, 1.0);
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.bind_texture(glow::TEXTURE_2D, None);
+            gl.bind_vertex_array(None);
+            gl.use_program(None);
         }
     }
 }
