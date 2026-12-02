@@ -544,6 +544,11 @@ impl ScrollingLayout {
         self.model.index_tile(index)
     }
 
+    /// Orbit: the position of the column holding `tile`.
+    pub(super) fn column_index(&self, tile: &NodeId) -> Option<usize> {
+        self.model.tile_position(tile).map(|(column, _)| column)
+    }
+
     /// Orbit: move the focused column to position `index`.
     pub(super) fn move_column_to_index(&mut self, current: &NodeId, index: usize) -> bool {
         if !self.model.move_column_to_index(current, index) {

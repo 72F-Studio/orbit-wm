@@ -883,10 +883,55 @@ impl State {
                     {
                         return;
                     }
+                    // Orbit: a press in the overview waits for its release.
+                    // Released over another window, it moves the pressed
+                    // window's column there and the overview stays open.
                     if orbit::strip_overview_open() && event.state() == ButtonState::Pressed {
                         let target = self.common.shell.read().strip_overview_window_at(&seat);
+                        self.common.shell.write().orbit_overview_press = Some((button, target));
+                        return;
+                    }
+                    let press = (event.state() == ButtonState::Released)
+                        .then(|| {
+                            let mut shell = self.common.shell.write();
+                            match shell.orbit_overview_press.take() {
+                                // A press left over from an overview that
+                                // has since closed is dropped.
+                                Some((pressed, target)) if pressed == button => {
+                                    orbit::strip_overview_open().then_some(target)
+                                }
+                                other => {
+                                    shell.orbit_overview_press = other;
+                                    None
+                                }
+                            }
+                        })
+                        .flatten();
+                    if let Some(target) = press {
+                        let dropped_on = self.common.shell.read().strip_overview_window_at(&seat);
+                        if let (Some(moving), Some(dropped_on)) = (&target, &dropped_on)
+                            && moving != dropped_on
+                        {
+                            let moved = self
+                                .common
+                                .shell
+                                .write()
+                                .strip_overview_move(&seat, moving, dropped_on);
+                            if moved {
+                                let outputs = self
+                                    .common
+                                    .shell
+                                    .read()
+                                    .outputs()
+                                    .cloned()
+                                    .collect::<Vec<_>>();
+                                for output in &outputs {
+                                    self.backend.schedule_render(output);
+                                }
+                            }
+                            return;
+                        }
                         orbit::close_strip_overview();
-                        orbit::swallow_release_of(button);
                         if let Some(mapped) = target {
                             orbit::flash_focus();
                             Shell::set_focus(

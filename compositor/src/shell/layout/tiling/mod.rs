@@ -2098,6 +2098,35 @@ impl TilingLayout {
         self.scrolling.strip_metrics()
     }
 
+    /// Orbit: drag reorder in the strip overview. Moves `moving`'s column to
+    /// where `target`'s column is. Returns whether anything moved.
+    pub fn scrolling_move_window_to(
+        &mut self,
+        moving: &CosmicMapped,
+        target: &CosmicMapped,
+    ) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling {
+            return false;
+        }
+        let node = |mapped: &CosmicMapped| mapped.tiling_node_id.lock().unwrap().clone();
+        let (Some(moving), Some(target)) = (node(moving), node(target)) else {
+            return false;
+        };
+        let Some(index) = self.scrolling.column_index(&target) else {
+            return false;
+        };
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        if !self.scrolling.move_column_to_index(&moving, index) {
+            return false;
+        }
+        let gaps = self.gaps();
+        let blocker =
+            self.scrolling
+                .update_positions_ensuring(&self.output, &mut tree, gaps, Some(&moving));
+        self.push_scrolling_animation(tree, blocker);
+        true
+    }
+
     /// Orbit: run a strip action. Returns `None` if the engine isn't
     /// Scrolling, otherwise the window to focus next, if the action picks one.
     pub fn scrolling_strip_action(
