@@ -21,6 +21,7 @@ This version adds a horizontally scrolling tiling layout to cosmic-comp:
 |------------|------------------------------------------------------------------------|
 | 2026-09-14 | Scrolling prototype written by miguel-das on top of upstream `8304b18` (epoch-1.6.0 + 4). |
 | 2026-11-15 | Imported into this fork and rebased onto upstream `epoch-1.11.0`.      |
+| 2026-12-02 | Merged upstream `epoch-1.12.0`.                                        |
 
 `git log upstream/master..main` lists every change in this fork.
 
