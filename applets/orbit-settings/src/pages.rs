@@ -50,7 +50,7 @@ impl Page {
             Page::Welcome => "starred-symbolic",
             Page::Scrolling => "view-column-symbolic",
             Page::Appearance => "weather-fog-symbolic",
-            Page::Effects => "power-profile-performance-symbolic",
+            Page::Effects => "preferences-power-and-battery-symbolic",
             Page::Corners => "preferences-desktop-display-symbolic",
             Page::Rules => "view-list-symbolic",
             Page::Shortcuts => "input-keyboard-symbolic",
@@ -123,15 +123,16 @@ pub fn search_index() -> Vec<(String, Page)> {
                 fl!("section-presets"),
                 fl!("animation-speed"),
                 fl!("window-animation"),
+                fl!("close-animation"),
                 fl!("rubber-band"),
                 fl!("game-mode"),
-                fl!("game-glass"),
-                fl!("game-hot-corner"),
-                fl!("game-gestures"),
+                format!("{}: {}", fl!("section-game-mode"), fl!("game-glass")),
+                format!("{}: {}", fl!("section-game-mode"), fl!("game-hot-corner")),
+                format!("{}: {}", fl!("section-game-mode"), fl!("game-gestures")),
                 fl!("battery-mode"),
-                fl!("battery-glass"),
-                fl!("battery-blur"),
-                fl!("battery-animations"),
+                format!("{}: {}", fl!("section-battery"), fl!("battery-glass")),
+                format!("{}: {}", fl!("section-battery"), fl!("battery-blur")),
+                format!("{}: {}", fl!("section-battery"), fl!("battery-animations")),
                 fl!("frame-overlay"),
             ],
             Page::Effects,
@@ -453,6 +454,12 @@ mod tests {
         let hits = search("GLASS");
         assert!(hits.iter().any(|(_, p)| *p == Page::Appearance));
         assert!(hits.iter().any(|(_, p)| *p == Page::Effects));
+        // No two results read the same.
+        let all = search_index();
+        for (name, page) in &all {
+            let same = all.iter().filter(|(n, p)| n == name && p == page);
+            assert_eq!(same.count(), 1, "{name}");
+        }
         assert!(search("   ").is_empty());
         assert!(search("zzzz qqqq").is_empty());
     }

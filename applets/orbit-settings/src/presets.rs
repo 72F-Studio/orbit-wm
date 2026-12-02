@@ -48,6 +48,7 @@ impl Preset {
                 s.focus_flash = true;
                 e.animation_speed = 0.8;
                 e.window_animation = WindowAnimation::Pop;
+                e.close_animation = WindowAnimation::Pop;
                 config.liquid_glass.enabled = true;
             }
             Preset::Fast => {
@@ -57,6 +58,7 @@ impl Preset {
                 s.focus_flash = false;
                 e.animation_speed = 1.6;
                 e.window_animation = WindowAnimation::Fade;
+                e.close_animation = WindowAnimation::Fade;
                 config.liquid_glass.enabled = false;
             }
             Preset::Laptop => {

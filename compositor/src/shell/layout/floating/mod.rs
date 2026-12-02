@@ -32,6 +32,7 @@ use crate::{
     backend::render::{IndicatorShader, Key, Usage, element::AsGlowRenderer},
     shell::{
         CosmicSurface, Direction, ManagedLayer, MoveResult, ResizeMode,
+        closing::ClosingWindow,
         element::{
             CosmicMapped, CosmicMappedRenderElement, CosmicWindow, MaximizedState,
             resize_indicator::ResizeIndicator,
@@ -63,6 +64,8 @@ pub struct FloatingLayout {
     last_output_size: Size<i32, Local>,
     spawn_order: Vec<CosmicMapped>,
     animations: HashMap<CosmicMapped, Animation>,
+    /// Orbit: windows playing their close animation.
+    closing: Vec<ClosingWindow>,
     hovered_stack: Option<(CosmicMapped, Rectangle<i32, Local>)>,
     dirty: AtomicBool,
     pub theme: cosmic::Theme,
@@ -1455,7 +1458,14 @@ impl FloatingLayout {
     }
 
     pub fn animations_going(&self) -> bool {
-        self.dirty.swap(false, Ordering::SeqCst) || !self.animations.is_empty()
+        self.dirty.swap(false, Ordering::SeqCst)
+            || !self.animations.is_empty()
+            || !self.closing.is_empty()
+    }
+
+    /// Orbit: draw `window` until its close animation ends.
+    pub fn push_closing(&mut self, window: ClosingWindow) {
+        self.closing.push(window);
     }
 
     pub fn update_animation_state(&mut self) {
@@ -1468,7 +1478,9 @@ impl FloatingLayout {
             };
             Instant::now().duration_since(*anim.start()) < duration
         });
-        if self.animations.is_empty() != was_empty {
+        let closing = self.closing.len();
+        self.closing.retain(|window| !window.finished());
+        if self.animations.is_empty() != was_empty || self.closing.len() != closing {
             self.dirty.store(true, Ordering::SeqCst);
         }
     }
@@ -1573,6 +1585,13 @@ impl FloatingLayout {
         };
         let output_scale = output.current_scale().fractional_scale();
         let mut lower_elements = SmallVec::<[_; 4]>::new_const();
+
+        // Orbit: closed windows, until their animation ends.
+        for window in self.closing.iter().rev() {
+            if let Some(elem) = window.render(renderer, output_scale, alpha) {
+                push(elem);
+            }
+        }
 
         for elem in self
             .animations

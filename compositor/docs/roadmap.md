@@ -49,6 +49,8 @@ M medium, L large.
   quicker animations, while unplugged.
 - Animation speed for the strip, and an open animation (appear, fade,
   fade and grow).
+- Close animation (disappear, fade, fade and shrink) for tiled and floating
+  windows, from a picture taken just before the window's contents go.
 - Drag a window onto another in the strip overview to move its column.
 - Frame timing overlay, without a debug build.
 - Orbit Settings: Motion and performance page, starting points, Undo,
@@ -66,10 +68,10 @@ compositor, A a panel applet, App is Orbit Settings alone.
 | Feature | From | Notes | Effort | Where |
 |---|---|---|---|---|
 | Four-finger swipe opens the overview | niri, GNOME | Pairs with swipe glide | S | C |
-| Close animation | Burn My Windows, niri | Needs a snapshot of the window's last frame, since its buffer is gone when it closes. Open is done | M | C |
 | Rounded corners on app windows, with shadow | Rounded Window Corners Reborn, KDE-Rounded-Corners | Clip every client to the Windows radius from Corners | S–M | C |
 | Focus ring gradient | niri | An Oklch gradient along the active outline | S | C |
 | Drag to reorder outside the overview, with an insert hint | niri, PaperWM, Karousel | Super+drag, a line shows where it lands, edges auto-scroll. Dropping onto a window in the overview is done | M | C |
+| Close animation for a tab in a stack, and for fullscreen windows | | Both still go at once | S | C |
 | Frame overlay numbers | | Average and worst frame time as text next to the bars | S | C |
 | Respect a system reduced-motion setting | GNOME | When COSMIC gains one, animation speed and the welcome picture follow it | S | C, App |
 | Most-recent window switcher with thumbnails | Coverflow Alt-Tab, AATWS | Picking a window scrolls the strip to it. Check COSMIC's Alt-Tab first | M | C |

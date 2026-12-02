@@ -97,6 +97,7 @@ use crate::{
     },
 };
 
+pub mod closing;
 pub mod element;
 pub mod focus;
 pub mod grabs;
@@ -3075,6 +3076,7 @@ impl Shell {
             maximized: should_be_maximized,
             sticky: mut should_be_sticky,
         } = self.pending_windows.remove(pos);
+        closing::reset(&window);
 
         if !should_be_sticky
             && let Some(toplevel) = window.0.toplevel()

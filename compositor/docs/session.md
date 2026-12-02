@@ -191,6 +191,7 @@ page:
 | Starting points | Calm, Fast or Laptop set a few settings together. Everything stays changeable on its own | None picked |
 | Animation speed | 0.5× to 2× for the strip and windows | 1.0× |
 | New windows | Appear at once, fade in, or fade and grow | Fade and grow |
+| Closing windows | Disappear at once, fade out, or fade and shrink | Fade and shrink |
 | Stretch at the ends | Swiping past the first or last window pulls the strip a little, then it springs back | On |
 | Game mode | On a screen showing a fullscreen window: plain blur instead of glass, no hot corner, optionally no three-finger swipes | On (swipes stay on) |
 | Save power on battery | While unplugged: plain blur instead of glass, optionally no blurred desktop and quicker animations | On (glass only) |

@@ -116,6 +116,7 @@ pub struct App {
     /// App IDs of open windows, offered in the add form.
     open_apps: Vec<String>,
     animation_options: Vec<String>,
+    close_options: Vec<String>,
     /// Earlier settings, newest last, for Undo.
     history: Vec<profile::Profile>,
     search: String,
@@ -224,6 +225,7 @@ pub enum Message {
     BluetoothApplied(Result<(), String>),
     AnimationSpeed(f64),
     WindowAnimation(usize),
+    CloseAnimation(usize),
     ResetEffects,
     Preset(Preset),
     Undo,
@@ -882,6 +884,15 @@ impl App {
                     )),
             )
             .add(
+                settings::item::builder(fl!("close-animation"))
+                    .description(fl!("close-animation-note"))
+                    .control(dropdown(
+                        &self.close_options,
+                        ANIMATIONS.iter().position(|a| *a == e.close_animation),
+                        Message::CloseAnimation,
+                    )),
+            )
+            .add(
                 settings::item::builder(fl!("rubber-band"))
                     .description(fl!("rubber-band-note"))
                     .toggler(s.rubber_band, |v| Message::Toggle(Toggle::RubberBand, v)),
@@ -948,6 +959,16 @@ impl App {
                 .into(),
         ])
         .into()
+    }
+
+    fn search_box(&self, width: Length) -> Element<'_, Message> {
+        let mut input = widget::search_input(fl!("search-placeholder"), &self.search)
+            .on_input(Message::Search)
+            .width(width);
+        if !self.search.is_empty() {
+            input = input.on_clear(Message::Search(String::new()));
+        }
+        input.into()
     }
 
     fn search_view(&self) -> Element<'_, Message> {
@@ -1568,6 +1589,7 @@ impl cosmic::Application for App {
                 fl!("animation-fade"),
                 fl!("animation-pop"),
             ],
+            close_options: vec![fl!("close-off"), fl!("close-fade"), fl!("close-pop")],
             history: Vec::new(),
             search: String::new(),
             glass_prefs: GlassPrefs::default(),
@@ -1650,19 +1672,18 @@ impl cosmic::Application for App {
         }
         let undo = button::icon(icon::from_name("edit-undo-symbolic"))
             .on_press_maybe((!self.history.is_empty()).then_some(Message::Undo));
-        vec![
-            widget::search_input(fl!("search-placeholder"), &self.search)
-                .on_input(Message::Search)
-                .on_clear(Message::Search(String::new()))
-                .width(Length::Fixed(240.0))
-                .into(),
-            widget::tooltip(
-                undo,
-                text::body(fl!("undo-note")),
-                widget::tooltip::Position::Bottom,
-            )
-            .into(),
-        ]
+        let undo = widget::tooltip(
+            undo,
+            text::body(fl!("undo-note")),
+            widget::tooltip::Position::Bottom,
+        );
+        // A narrow header has no room for search next to the page list
+        // button, so it sits above the page there.
+        if self.core.is_condensed() {
+            vec![undo.into()]
+        } else {
+            vec![self.search_box(Length::Fixed(240.0)), undo.into()]
+        }
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
@@ -2112,6 +2133,12 @@ impl App {
                     self.save_effects();
                 }
             }
+            Message::CloseAnimation(i) => {
+                if let Some(a) = ANIMATIONS.get(i) {
+                    self.config.effects.close_animation = *a;
+                    self.save_effects();
+                }
+            }
             Message::ResetEffects => {
                 self.config.effects = EffectsConfig::default();
                 self.config.scrolling.rubber_band = ScrollingConfig::default().rubber_band;
@@ -2218,6 +2245,9 @@ impl App {
             Page::About => self.about_view(),
         };
         let mut content = column::with_capacity(3).spacing(spacing.space_m);
+        if self.core.is_condensed() {
+            content = content.push(self.search_box(Length::Fill));
+        }
         if searching {
             content = content.push(text::title3(fl!("search-results")));
         } else if self.page() != Page::Welcome {

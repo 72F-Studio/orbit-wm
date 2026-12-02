@@ -885,11 +885,16 @@ impl XwmHandler for State {
     }
 
     fn unmapped_window(&mut self, _xwm: XwmId, window: X11Surface) {
+        // Orbit: while the window still has its contents.
+        if !window.is_override_redirect() {
+            crate::shell::closing::capture(self, &window);
+        }
         let mut shell = self.common.shell.write();
         if window.is_override_redirect() {
             shell.override_redirect_windows.retain(|or| or != &window);
         } else {
             let seat = shell.seats.last_active().clone();
+            shell.start_closing(&window);
             if let Some(pending) =
                 shell.unmap_surface(&window, &seat, &mut self.common.toplevel_info_state)
                 && !shell
