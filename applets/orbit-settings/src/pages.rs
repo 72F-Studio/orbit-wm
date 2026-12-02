@@ -10,6 +10,7 @@ pub enum Page {
     Welcome,
     Scrolling,
     Appearance,
+    Effects,
     Corners,
     Rules,
     Shortcuts,
@@ -18,10 +19,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 8] = [
+    pub const ALL: [Page; 9] = [
         Page::Welcome,
         Page::Scrolling,
         Page::Appearance,
+        Page::Effects,
         Page::Corners,
         Page::Rules,
         Page::Shortcuts,
@@ -34,6 +36,7 @@ impl Page {
             Page::Welcome => fl!("page-welcome"),
             Page::Scrolling => fl!("page-scrolling"),
             Page::Appearance => fl!("page-appearance"),
+            Page::Effects => fl!("page-effects"),
             Page::Corners => fl!("page-corners"),
             Page::Rules => fl!("page-rules"),
             Page::Shortcuts => fl!("page-shortcuts"),
@@ -47,6 +50,7 @@ impl Page {
             Page::Welcome => "starred-symbolic",
             Page::Scrolling => "view-column-symbolic",
             Page::Appearance => "weather-fog-symbolic",
+            Page::Effects => "power-profile-performance-symbolic",
             Page::Corners => "preferences-desktop-display-symbolic",
             Page::Rules => "view-list-symbolic",
             Page::Shortcuts => "input-keyboard-symbolic",
@@ -54,6 +58,127 @@ impl Page {
             Page::About => "help-about-symbolic",
         }
     }
+}
+
+/// Every setting's name and the page it's on, for search.
+pub fn search_index() -> Vec<(String, Page)> {
+    let entries: [(&[String], Page); 6] = [
+        (
+            &[
+                fl!("tiling-engine"),
+                fl!("hot-corner"),
+                fl!("centering"),
+                fl!("center-single-column"),
+                fl!("dim-offscreen"),
+                fl!("position-indicator"),
+                fl!("bar-shape"),
+                fl!("bar-track"),
+                fl!("bar-height"),
+                fl!("bar-width"),
+                fl!("bar-offset"),
+                fl!("new-window-width"),
+                fl!("new-window-position"),
+                fl!("swipe-glide"),
+                fl!("swipe-snap"),
+                fl!("swipe-overview"),
+                fl!("focus-flash"),
+                fl!("focus-follows-scroll"),
+                fl!("focus-scroll-threshold"),
+                fl!("scroll-focus-settle"),
+            ],
+            Page::Scrolling,
+        ),
+        (
+            &[
+                fl!("desktop-icons"),
+                fl!("desktop-trash"),
+                fl!("desktop-drives"),
+                fl!("backdrop-blur"),
+                fl!("blur-strength"),
+                fl!("window-opacity"),
+                fl!("liquid-glass"),
+                fl!("panel-opacity"),
+                fl!("section-blur-rules"),
+                fl!("blur-title-bars"),
+                fl!("blur-only-with-glass"),
+                fl!("bezel"),
+                fl!("refraction"),
+                fl!("falloff"),
+                fl!("chromatic"),
+                fl!("rim"),
+                fl!("stroke-width"),
+                fl!("light-angle"),
+                fl!("sheen"),
+                fl!("glint"),
+                fl!("glass-blur"),
+                fl!("saturation"),
+                fl!("brightness"),
+                fl!("contrast"),
+                fl!("grain"),
+            ],
+            Page::Appearance,
+        ),
+        (
+            &[
+                fl!("section-presets"),
+                fl!("animation-speed"),
+                fl!("window-animation"),
+                fl!("rubber-band"),
+                fl!("game-mode"),
+                fl!("game-glass"),
+                fl!("game-hot-corner"),
+                fl!("game-gestures"),
+                fl!("battery-mode"),
+                fl!("battery-glass"),
+                fl!("battery-blur"),
+                fl!("battery-animations"),
+                fl!("frame-overlay"),
+            ],
+            Page::Effects,
+        ),
+        (
+            &[
+                fl!("corner-dock"),
+                fl!("corner-panel"),
+                fl!("corner-buttons"),
+                fl!("corner-popups"),
+                fl!("corner-windows"),
+                fl!("corner-applet-popups"),
+                fl!("corner-cards"),
+            ],
+            Page::Corners,
+        ),
+        (
+            &[fl!("section-width-rules"), fl!("section-opacity-rules")],
+            Page::Rules,
+        ),
+        (&[fl!("export"), fl!("import")], Page::About),
+    ];
+    let mut out: Vec<(String, Page)> = entries
+        .iter()
+        .flat_map(|(names, page)| names.iter().map(|n| (n.clone(), *page)))
+        .collect();
+    out.extend(
+        shortcuts()
+            .into_iter()
+            .flat_map(|(_, items)| items.into_iter().map(|(what, _)| (what, Page::Shortcuts))),
+    );
+    out
+}
+
+/// Search matches: every word of `query` appears in the name, any case.
+pub fn search(query: &str) -> Vec<(String, Page)> {
+    let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
+    if words.is_empty() {
+        return Vec::new();
+    }
+    search_index()
+        .into_iter()
+        .filter(|(name, _)| {
+            let name = name.to_lowercase();
+            words.iter().all(|w| name.contains(w.as_str()))
+        })
+        .collect()
 }
 
 /// One liquid glass slider. Ranges are the compositor's own clamps.
@@ -321,6 +446,16 @@ pub fn moves() -> [(String, &'static str); 5] {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_finds_settings_across_pages() {
+        crate::localize::localize();
+        let hits = search("GLASS");
+        assert!(hits.iter().any(|(_, p)| *p == Page::Appearance));
+        assert!(hits.iter().any(|(_, p)| *p == Page::Effects));
+        assert!(search("   ").is_empty());
+        assert!(search("zzzz qqqq").is_empty());
+    }
 
     #[test]
     fn every_knob_is_listed_once() {

@@ -4925,6 +4925,7 @@ dependencies = [
  "i18n-embed-fl",
  "libcosmic",
  "orbit-applet-corners",
+ "orbit-applet-glass",
  "ron",
  "rust-embed",
  "serde",

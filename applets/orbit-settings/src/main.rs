@@ -8,6 +8,7 @@ mod desktop;
 mod failure;
 mod localize;
 mod pages;
+mod presets;
 mod profile;
 mod session;
 

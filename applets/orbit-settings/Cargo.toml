@@ -14,6 +14,7 @@ cosmic-config.workspace = true
 # sibling checkout, as it does for the Window Layout applet.
 cosmic-comp-config = { path = "../../compositor/cosmic-comp-config" }
 orbit-applet-corners = { path = "../orbit-applet-corners" }
+orbit-applet-glass = { path = "../orbit-applet-glass" }
 i18n-embed-fl.workspace = true
 i18n-embed.workspace = true
 rust-embed = { workspace = true, features = ["debug-embed"] }
