@@ -36,6 +36,9 @@ pub struct LayoutSettings {
     pub centering: CenteringPolicy,
     pub center_single_column: bool,
     pub new_window_position: NewWindowPosition,
+    /// Orbit: a pan past either end of the strip stretches instead of
+    /// stopping dead.
+    pub rubber_band: bool,
 }
 
 impl Default for LayoutSettings {
@@ -47,6 +50,7 @@ impl Default for LayoutSettings {
             centering: CenteringPolicy::Lazy,
             center_single_column: false,
             new_window_position: NewWindowPosition::AfterFocused,
+            rubber_band: false,
         }
     }
 }
@@ -322,8 +326,11 @@ impl ScrollingLayout {
         let mut configures = Vec::new();
 
         for (index, column) in self.model.columns.iter().enumerate() {
-            let x =
-                f64_to_i32(origin.0 as f64 + self.model.layout_x(index) - self.model.viewport_x);
+            let x = f64_to_i32(
+                origin.0 as f64 + self.model.layout_x(index)
+                    - self.model.viewport_x
+                    - self.model.overshoot(),
+            );
             let column_width = self.model.column_width(index);
             let weights = column
                 .tiles
@@ -447,6 +454,11 @@ impl ScrollingLayout {
         self.model.pan_viewport(delta_x)
     }
 
+    /// Orbit: let go of a rubber-band stretch. Returns whether there was one.
+    pub(super) fn release_overshoot(&mut self) -> bool {
+        self.model.release_overshoot()
+    }
+
     /// Orbit: the tile a pan has scrolled into, if focus should follow it.
     pub(super) fn scroll_focus_candidate(&self, threshold: f64) -> Option<NodeId> {
         self.model.scroll_focus_candidate(threshold)
@@ -530,6 +542,11 @@ impl ScrollingLayout {
     /// Orbit: the top tile of column `index`.
     pub(super) fn index_tile(&self, index: usize) -> Option<NodeId> {
         self.model.index_tile(index)
+    }
+
+    /// Orbit: the position of the column holding `tile`.
+    pub(super) fn column_index(&self, tile: &NodeId) -> Option<usize> {
+        self.model.tile_position(tile).map(|(column, _)| column)
     }
 
     /// Orbit: move the focused column to position `index`.
@@ -917,6 +934,20 @@ fn update_group_bounds(
     }
 }
 
+/// Orbit: the largest stretch, as a share of the screen width.
+const RUBBER_BAND_LIMIT: f64 = 0.12;
+
+/// Orbit: resistance for a pan past the end of the strip. One-to-one at
+/// first, easing towards `RUBBER_BAND_LIMIT` of `viewport_width`.
+fn rubber_band(excess: f64, viewport_width: f64) -> f64 {
+    let limit = viewport_width * RUBBER_BAND_LIMIT;
+    if limit <= 0.0 || !excess.is_finite() {
+        return 0.0;
+    }
+    let magnitude = excess.abs();
+    excess.signum() * limit * magnitude / (magnitude + limit)
+}
+
 fn f64_to_i32(value: f64) -> i32 {
     value.round().clamp(i32::MIN as f64, i32::MAX as f64) as i32
 }
@@ -1081,6 +1112,9 @@ struct ColumnModel<T> {
     full_width_restore: Vec<(T, ColumnWidth)>,
     /// Orbit: the user's layout settings, copied in before each layout pass.
     settings: LayoutSettings,
+    /// Orbit: how far a pan has pushed past the end of the strip, before
+    /// resistance. Cleared when the fingers lift.
+    pan_excess: f64,
 }
 
 impl<T> Default for ColumnModel<T> {
@@ -1097,6 +1131,7 @@ impl<T> Default for ColumnModel<T> {
             column_height: 0,
             full_width_restore: Vec::new(),
             settings: LayoutSettings::default(),
+            pan_excess: 0.0,
         }
     }
 }
@@ -2034,10 +2069,32 @@ where
         }
 
         let old_viewport = self.viewport_x;
+        let old_overshoot = self.overshoot();
         self.user_positioned_viewport = true;
-        self.viewport_x += delta_x;
+        let wanted = self.viewport_x + self.pan_excess + delta_x;
+        self.viewport_x = wanted;
         self.clamp_viewport();
+        self.pan_excess = if self.settings.rubber_band {
+            wanted - self.viewport_x
+        } else {
+            0.0
+        };
         (self.viewport_x - old_viewport).abs() > f64::EPSILON
+            || (self.overshoot() - old_overshoot).abs() > f64::EPSILON
+    }
+
+    /// Orbit: the on-screen stretch past the end of the strip. It grows
+    /// with the pan but never past `RUBBER_BAND_LIMIT` of the screen.
+    fn overshoot(&self) -> f64 {
+        rubber_band(self.pan_excess, self.viewport_width.max(0) as f64)
+    }
+
+    /// Orbit: drop any stretch when the fingers lift. Returns whether there
+    /// was one, so the caller can animate the spring back.
+    fn release_overshoot(&mut self) -> bool {
+        let had = self.overshoot().abs() > 0.5;
+        self.pan_excess = 0.0;
+        had
     }
 
     /// Orbit: the tile a pan has scrolled into, if focus should move to it.
@@ -2129,6 +2186,7 @@ where
         if self.columns.iter().map(|c| c.tiles.len()).sum::<usize>() == 1 {
             return false;
         }
+        let released = self.release_overshoot();
         let old_viewport = self.viewport_x;
         let mut target = self.viewport_x + throw;
         if snap {
@@ -2137,7 +2195,7 @@ where
         self.user_positioned_viewport = true;
         self.viewport_x = target;
         self.clamp_viewport();
-        (self.viewport_x - old_viewport).abs() > 0.5
+        (self.viewport_x - old_viewport).abs() > 0.5 || released
     }
 
     /// Orbit: the column-aligned viewport position closest to `target`.
@@ -2177,6 +2235,7 @@ where
         if self.viewport_width <= 0 {
             return false;
         }
+        let released = self.release_overshoot();
         let old_viewport = self.viewport_x;
         let viewport_width = self.viewport_width as f64;
         let left = self.layout_x(column);
@@ -2184,7 +2243,7 @@ where
         let fully_visible = left >= self.viewport_x && right <= self.viewport_x + viewport_width;
         if !center && fully_visible {
             // Already in full view: leave the strip exactly where the pan put it.
-            return false;
+            return released;
         }
         self.user_positioned_viewport = false;
         if center {
@@ -4000,6 +4059,38 @@ mod tests {
         // Viewport 900..1900: column 2 shows 100, column 3 shows all 500.
         model.viewport_x = 900.0;
         assert_eq!(model.scroll_focus_candidate(0.6), Some(3));
+    }
+
+    #[test]
+    fn rubber_band_stretches_past_the_end_and_lets_go() {
+        let mut model = three_half_width_columns();
+        model.settings.rubber_band = true;
+        let start = model.viewport_x;
+        // Far past the start: the viewport stops, the stretch is capped.
+        assert!(model.pan_viewport(-5000.0));
+        let min = model.viewport_x;
+        assert!(min <= start);
+        let stretch = model.overshoot();
+        assert!(stretch < 0.0 && stretch > -1000.0 * RUBBER_BAND_LIMIT);
+        // Panning back unwinds the stretch before the viewport moves.
+        model.pan_viewport(4000.0);
+        assert_eq!(model.viewport_x, min);
+        assert!(model.overshoot() > stretch);
+        assert!(model.release_overshoot());
+        assert_eq!(model.overshoot(), 0.0);
+        assert!(!model.release_overshoot());
+
+        model.settings.rubber_band = false;
+        model.pan_viewport(-5000.0);
+        assert_eq!(model.overshoot(), 0.0);
+    }
+
+    #[test]
+    fn rubber_band_resistance_is_capped() {
+        assert_eq!(rubber_band(0.0, 1000.0), 0.0);
+        assert!(rubber_band(10.0, 1000.0) > 9.0);
+        assert!(rubber_band(1e9, 1000.0) < 120.0);
+        assert!(rubber_band(-1e9, 1000.0) > -120.0);
     }
 
     #[test]

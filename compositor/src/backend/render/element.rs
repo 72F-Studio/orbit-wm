@@ -7,6 +7,7 @@ use crate::{
     utils::iced::IcedRenderElement,
 };
 
+use smithay::backend::renderer::element::solid::SolidColorRenderElement;
 #[cfg(feature = "debug")]
 use smithay::backend::renderer::element::texture::TextureRenderElement;
 use smithay::{
@@ -51,6 +52,8 @@ where
     ),
     Zoom(IcedRenderElement<R>),
     Damage(DamageElement),
+    /// Orbit: flat shapes such as the frame pacing overlay.
+    Overlay(SolidColorRenderElement),
     #[cfg(feature = "debug")]
     Egui(TextureRenderElement<GlesTexture>),
 }
@@ -70,6 +73,7 @@ where
             CosmicElement::Postprocess(elem) => elem.id(),
             CosmicElement::Zoom(elem) => elem.id(),
             CosmicElement::Damage(elem) => elem.id(),
+            CosmicElement::Overlay(elem) => elem.id(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.id(),
         }
@@ -84,6 +88,7 @@ where
             CosmicElement::Postprocess(elem) => elem.current_commit(),
             CosmicElement::Zoom(elem) => elem.current_commit(),
             CosmicElement::Damage(elem) => elem.current_commit(),
+            CosmicElement::Overlay(elem) => elem.current_commit(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.current_commit(),
         }
@@ -98,6 +103,7 @@ where
             CosmicElement::Postprocess(elem) => elem.src(),
             CosmicElement::Zoom(elem) => elem.src(),
             CosmicElement::Damage(elem) => elem.src(),
+            CosmicElement::Overlay(elem) => elem.src(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.src(),
         }
@@ -112,6 +118,7 @@ where
             CosmicElement::Postprocess(elem) => elem.geometry(scale),
             CosmicElement::Zoom(elem) => elem.geometry(scale),
             CosmicElement::Damage(elem) => elem.geometry(scale),
+            CosmicElement::Overlay(elem) => elem.geometry(scale),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.geometry(scale),
         }
@@ -126,6 +133,7 @@ where
             CosmicElement::Postprocess(elem) => elem.location(scale),
             CosmicElement::Zoom(elem) => elem.location(scale),
             CosmicElement::Damage(elem) => elem.location(scale),
+            CosmicElement::Overlay(elem) => elem.location(scale),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.location(scale),
         }
@@ -140,6 +148,7 @@ where
             CosmicElement::Postprocess(elem) => elem.transform(),
             CosmicElement::Zoom(elem) => elem.transform(),
             CosmicElement::Damage(elem) => elem.transform(),
+            CosmicElement::Overlay(elem) => elem.transform(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.transform(),
         }
@@ -158,6 +167,7 @@ where
             CosmicElement::Postprocess(elem) => elem.damage_since(scale, commit),
             CosmicElement::Zoom(elem) => elem.damage_since(scale, commit),
             CosmicElement::Damage(elem) => elem.damage_since(scale, commit),
+            CosmicElement::Overlay(elem) => elem.damage_since(scale, commit),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.damage_since(scale, commit),
         }
@@ -172,6 +182,7 @@ where
             CosmicElement::Postprocess(elem) => elem.opaque_regions(scale),
             CosmicElement::Zoom(elem) => elem.opaque_regions(scale),
             CosmicElement::Damage(elem) => elem.opaque_regions(scale),
+            CosmicElement::Overlay(elem) => elem.opaque_regions(scale),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.opaque_regions(scale),
         }
@@ -186,6 +197,7 @@ where
             CosmicElement::Postprocess(elem) => elem.alpha(),
             CosmicElement::Zoom(elem) => elem.alpha(),
             CosmicElement::Damage(elem) => elem.alpha(),
+            CosmicElement::Overlay(elem) => elem.alpha(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.alpha(),
         }
@@ -200,6 +212,7 @@ where
             CosmicElement::Postprocess(elem) => elem.kind(),
             CosmicElement::Zoom(elem) => elem.kind(),
             CosmicElement::Damage(elem) => elem.kind(),
+            CosmicElement::Overlay(elem) => elem.kind(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.kind(),
         }
@@ -214,6 +227,7 @@ where
             CosmicElement::Postprocess(elem) => elem.is_framebuffer_effect(),
             CosmicElement::Zoom(elem) => elem.is_framebuffer_effect(),
             CosmicElement::Damage(elem) => elem.is_framebuffer_effect(),
+            CosmicElement::Overlay(elem) => elem.is_framebuffer_effect(),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => elem.is_framebuffer_effect(),
         }
@@ -263,6 +277,9 @@ where
             CosmicElement::Damage(elem) => {
                 RenderElement::<R>::draw(elem, frame, src, dst, damage, opaque_regions, cache)
             }
+            CosmicElement::Overlay(elem) => {
+                RenderElement::<R>::draw(elem, frame, src, dst, damage, opaque_regions, cache)
+            }
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => {
                 let glow_frame = R::glow_frame_mut(frame);
@@ -292,6 +309,7 @@ where
             }
             CosmicElement::Zoom(elem) => elem.underlying_storage(renderer),
             CosmicElement::Damage(elem) => elem.underlying_storage(renderer),
+            CosmicElement::Overlay(elem) => elem.underlying_storage(renderer),
             #[cfg(feature = "debug")]
             CosmicElement::Egui(elem) => {
                 let glow_renderer = renderer.glow_renderer_mut();
@@ -321,6 +339,9 @@ where
             }
             CosmicElement::Zoom(elem) => elem.capture_framebuffer(frame, src, dst, cache),
             CosmicElement::Damage(elem) => {
+                RenderElement::<R>::capture_framebuffer(elem, frame, src, dst, cache)
+            }
+            CosmicElement::Overlay(elem) => {
                 RenderElement::<R>::capture_framebuffer(elem, frame, src, dst, cache)
             }
             #[cfg(feature = "debug")]

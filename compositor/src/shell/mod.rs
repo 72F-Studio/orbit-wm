@@ -289,6 +289,9 @@ pub struct Shell {
     pub pending_windows: Vec<PendingWindow>,
     /// Orbit: floating windows hidden by the scratch-layer toggle, per workspace.
     orbit_scratch_hidden: Vec<(WorkspaceHandle, Vec<CosmicSurface>)>,
+    /// Orbit: the button and window pressed in the strip overview, until the
+    /// release says whether it was a click or a drag.
+    pub orbit_overview_press: Option<(u32, Option<CosmicMapped>)>,
     pub pending_layers: Vec<PendingLayer>,
     pub pending_activations: HashMap<ActivationKey, ActivationContext>,
     pub override_redirect_windows: Vec<X11Surface>,
@@ -1786,6 +1789,7 @@ impl Shell {
 
             pending_windows: Vec::new(),
             orbit_scratch_hidden: Vec::new(),
+            orbit_overview_press: None,
             pending_layers: Vec::new(),
             pending_activations: HashMap::new(),
             override_redirect_windows: Vec::new(),
@@ -4524,6 +4528,32 @@ impl Shell {
             .map(|(mapped, _)| mapped.clone())
     }
 
+    /// Orbit: drag reorder in the strip overview, on the workspace under the
+    /// pointer.
+    pub fn strip_overview_move(
+        &mut self,
+        seat: &Seat<State>,
+        moving: &CosmicMapped,
+        target: &CosmicMapped,
+    ) -> bool {
+        let Some(pointer) = seat.get_pointer() else {
+            return false;
+        };
+        let pos = pointer.current_location().as_global();
+        let Some(output) = self
+            .outputs()
+            .find(|output| output.geometry().to_f64().contains(pos))
+            .cloned()
+        else {
+            return false;
+        };
+        self.active_space_mut(&output).is_some_and(|workspace| {
+            workspace
+                .tiling_layer
+                .scrolling_move_window_to(moving, target)
+        })
+    }
+
     /// Orbit: the focused scrolling window's app ID and column width.
     pub fn scrolling_focused_width(&self, seat: &Seat<State>) -> Option<(String, f64)> {
         let output = seat.focused_output()?;
@@ -4640,6 +4670,18 @@ impl Shell {
         workspace
             .tiling_layer
             .glide_scrolling_viewport(throw, snap, center)
+    }
+
+    /// Orbit: spring back any rubber-band stretch on this workspace.
+    pub fn release_scrolling_overshoot(
+        &mut self,
+        output: &Output,
+        workspace_handle: WorkspaceHandle,
+    ) -> bool {
+        let Some(workspace) = self.active_space_mut(output) else {
+            return false;
+        };
+        workspace.handle == workspace_handle && workspace.tiling_layer.release_scrolling_overshoot()
     }
 
     /// Orbit: after a pan that moved focus, settle the strip on this

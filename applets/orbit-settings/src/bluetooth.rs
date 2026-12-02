@@ -92,6 +92,8 @@ mod tests {
     fn detects_sink_enabled_and_disabled() {
         assert!(!is_audio_sink_enabled_in(CONF_OFF));
         assert!(is_audio_sink_enabled_in(CONF_ON));
-        assert!(!is_audio_sink_enabled_in("# a2dp_sink\nbluez5.roles = [ a2dp_source ]"));
+        assert!(!is_audio_sink_enabled_in(
+            "# a2dp_sink\nbluez5.roles = [ a2dp_source ]"
+        ));
     }
 }

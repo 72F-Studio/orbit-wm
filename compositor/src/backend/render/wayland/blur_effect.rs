@@ -124,6 +124,15 @@ pub fn force_title_bars() -> bool {
 #[derive(Default)]
 pub struct ForcedBlurState(Mutex<BlurState>);
 
+/// The glass to draw on the output being rendered: none when it's off, or
+/// when game mode or battery saving has turned it down there.
+fn liquid_glass() -> Option<GlassParams> {
+    if !crate::backend::render::effects::glass_allowed() {
+        return None;
+    }
+    *LIQUID_GLASS.read().unwrap()
+}
+
 /// Apply the `liquid_glass` settings to every blurred surface.
 pub fn set_liquid_glass(config: &cosmic_comp_config::LiquidGlassConfig) {
     let c = config.clamped();
@@ -515,7 +524,7 @@ impl BlurElement {
         // dock and stays mapped while it's hidden, so glass on the surface
         // bounds would leave an empty outlined shape behind. Frost never
         // showed this because it only fills the region.
-        if LIQUID_GLASS.read().unwrap().is_some() {
+        if liquid_glass().is_some() {
             let Some((glass_geometry, glass_region)) = glass_shape(geometry, region) else {
                 return Ok(None);
             };
@@ -556,11 +565,7 @@ impl BlurElement {
         strength: usize,
         glass: bool,
     ) -> Result<Option<Self>, R::Error> {
-        let glass = if glass {
-            *LIQUID_GLASS.read().unwrap()
-        } else {
-            None
-        };
+        let glass = if glass { liquid_glass() } else { None };
         // Glass sets its own blur, and 0 there means clear glass rather than
         // no effect at all.
         let strength = glass.map_or(strength, |g| g.blur);

@@ -2,9 +2,9 @@
 
 mod app;
 mod apps;
-mod config;
-mod theme_alpha;
+pub mod config;
 mod localize;
+pub mod theme_alpha;
 
 pub fn run() -> cosmic::iced::Result {
     localize::localize();

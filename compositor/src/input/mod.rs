@@ -704,7 +704,11 @@ impl State {
                     ptr.frame(self);
 
                     // Orbit: a hot corner opens the strip overview.
-                    if hot_corner::entered(output_geometry, position) {
+                    if hot_corner::entered(output_geometry, position)
+                        && crate::backend::render::effects::hot_corner_allowed(fullscreen_focused(
+                            &seat,
+                        ))
+                    {
                         crate::backend::render::scrolling_backdrop::toggle_strip_overview();
                         self.backend.schedule_render(&output);
                     }
@@ -879,10 +883,55 @@ impl State {
                     {
                         return;
                     }
+                    // Orbit: a press in the overview waits for its release.
+                    // Released over another window, it moves the pressed
+                    // window's column there and the overview stays open.
                     if orbit::strip_overview_open() && event.state() == ButtonState::Pressed {
                         let target = self.common.shell.read().strip_overview_window_at(&seat);
+                        self.common.shell.write().orbit_overview_press = Some((button, target));
+                        return;
+                    }
+                    let press = (event.state() == ButtonState::Released)
+                        .then(|| {
+                            let mut shell = self.common.shell.write();
+                            match shell.orbit_overview_press.take() {
+                                // A press left over from an overview that
+                                // has since closed is dropped.
+                                Some((pressed, target)) if pressed == button => {
+                                    orbit::strip_overview_open().then_some(target)
+                                }
+                                other => {
+                                    shell.orbit_overview_press = other;
+                                    None
+                                }
+                            }
+                        })
+                        .flatten();
+                    if let Some(target) = press {
+                        let dropped_on = self.common.shell.read().strip_overview_window_at(&seat);
+                        if let (Some(moving), Some(dropped_on)) = (&target, &dropped_on)
+                            && moving != dropped_on
+                        {
+                            let moved = self
+                                .common
+                                .shell
+                                .write()
+                                .strip_overview_move(&seat, moving, dropped_on);
+                            if moved {
+                                let outputs = self
+                                    .common
+                                    .shell
+                                    .read()
+                                    .outputs()
+                                    .cloned()
+                                    .collect::<Vec<_>>();
+                                for output in &outputs {
+                                    self.backend.schedule_render(output);
+                                }
+                            }
+                            return;
+                        }
                         orbit::close_strip_overview();
-                        orbit::swallow_release_of(button);
                         if let Some(mapped) = target {
                             orbit::flash_focus();
                             Shell::set_focus(
@@ -1254,6 +1303,9 @@ impl State {
                     if event.fingers() >= 3 && !workspace_overview_is_open(&active_output) {
                         let mut gesture_state = GestureState::new(event.fingers());
                         if event.fingers() == 3
+                            && crate::backend::render::effects::gestures_allowed(
+                                fullscreen_focused(&seat),
+                            )
                             && let Some(workspace) = self
                                 .common
                                 .shell
@@ -1482,6 +1534,11 @@ impl State {
                 if let Some(seat) = maybe_seat {
                     self.common.idle_notifier_state.notify_activity(&seat);
                     if let Some(ref gesture_state) = self.common.gesture_state {
+                        // Orbit: kept for the rubber-band release after the match.
+                        let pan_target =
+                            matches!(gesture_state.action, Some(SwipeAction::ScrollingPan))
+                                .then(|| gesture_state.scrolling_pan_target.clone())
+                                .flatten();
                         match gesture_state.action {
                             Some(SwipeAction::NextWorkspace) | Some(SwipeAction::PrevWorkspace) => {
                                 let velocity = gesture_state.velocity();
@@ -1578,6 +1635,17 @@ impl State {
                                 }
                             }
                             None => {}
+                        }
+                        // Orbit: whatever the lift did, a stretch past the
+                        // end of the strip springs back.
+                        if let Some(target) = pan_target
+                            && self
+                                .common
+                                .shell
+                                .write()
+                                .release_scrolling_overshoot(&target.output, target.workspace)
+                        {
+                            self.backend.schedule_render(&target.output);
                         }
                         self.common.gesture_state = None;
                     } else {
@@ -3546,4 +3614,12 @@ pub fn update_output_image_copy_cursor_position(
             session.set_cursor_pos(Some(cursor_geometry.geometry.loc));
         }
     }
+}
+
+/// Orbit: whether a fullscreen window has `seat`'s keyboard focus, for game
+/// mode.
+fn fullscreen_focused(seat: &Seat<State>) -> bool {
+    seat.get_keyboard()
+        .and_then(|keyboard| keyboard.current_focus())
+        .is_some_and(|focus| matches!(focus, KeyboardFocusTarget::Fullscreen(_)))
 }

@@ -42,6 +42,19 @@ M medium, L large.
   overview, or to the first or last column.
 - Position bar shape, track, thickness, length and gap.
 - Per-app blur behind windows, with an All windows rule.
+- Rubber-band at the strip ends, on by default.
+- Game mode: on a screen with a fullscreen window, glass falls back to
+  frost and the hot corner (optionally three-finger swipes) stop.
+- Battery saving: glass to frost, and optionally no backdrop blur and
+  quicker animations, while unplugged.
+- Animation speed for the strip, and an open animation (appear, fade,
+  fade and grow).
+- Drag a window onto another in the strip overview to move its column.
+- Frame timing overlay, without a debug build.
+- Orbit Settings: Motion and performance page, starting points, Undo,
+  search, panel and menu opacity, export and import, a moving picture of
+  the strip on the welcome page.
+- `orbit-settings list|get|set|reset|export|import` from a terminal.
 
 ## Next
 
@@ -52,12 +65,13 @@ compositor, A a panel applet, App is Orbit Settings alone.
 
 | Feature | From | Notes | Effort | Where |
 |---|---|---|---|---|
-| Rubber-band at the strip ends | PaperWM, niri | The strip stretches past the first or last column and springs back, instead of stopping hard | S–M | C |
 | Four-finger swipe opens the overview | niri, GNOME | Pairs with swipe glide | S | C |
-| Open and close animations, column insert | Burn My Windows, Compiz effects, niri | Neighbours slide apart as a new column grows in. Start with three or four presets | M | C |
+| Close animation | Burn My Windows, niri | Needs a snapshot of the window's last frame, since its buffer is gone when it closes. Open is done | M | C |
 | Rounded corners on app windows, with shadow | Rounded Window Corners Reborn, KDE-Rounded-Corners | Clip every client to the Windows radius from Corners | S–M | C |
 | Focus ring gradient | niri | An Oklch gradient along the active outline | S | C |
-| Drag to reorder columns, with an insert hint | niri, PaperWM, Karousel | Super+drag, a line shows where it lands, edges auto-scroll | M | C |
+| Drag to reorder outside the overview, with an insert hint | niri, PaperWM, Karousel | Super+drag, a line shows where it lands, edges auto-scroll. Dropping onto a window in the overview is done | M | C |
+| Frame overlay numbers | | Average and worst frame time as text next to the bars | S | C |
+| Respect a system reduced-motion setting | GNOME | When COSMIC gains one, animation speed and the welcome picture follow it | S | C, App |
 | Most-recent window switcher with thumbnails | Coverflow Alt-Tab, AATWS | Picking a window scrolls the strip to it. Check COSMIC's Alt-Tab first | M | C |
 | Window rules beyond width | Auto Move Windows, PiP on top | Open on a workspace or output, start floating, keep on top | M | C |
 | Hide chosen apps from screen sharing | niri | Password managers show as a blank box | S–M | C |

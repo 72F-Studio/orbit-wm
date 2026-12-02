@@ -1069,7 +1069,7 @@ impl SurfaceThreadState {
             self.mirroring.as_ref().unwrap_or(&self.output),
             CursorMode::All,
             #[cfg(not(feature = "debug"))]
-            None,
+            Some((&(), &self.timings)),
             #[cfg(feature = "debug")]
             Some((&self.egui, &self.timings)),
             Some(self.target_node),

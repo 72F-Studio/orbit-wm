@@ -6,6 +6,8 @@ use crate::{
     failure::Failure,
     fl,
     pages::{self, GlassGroup, Knob, Page},
+    presets::Preset,
+    profile,
 };
 use cosmic::{
     Core, Element, Task, app,
@@ -18,14 +20,15 @@ use cosmic::{
     },
 };
 use cosmic_comp_config::{
-    CenteringPolicy, CosmicCompConfig, ForceGlassRule, HotCorner, IndicatorShape, IndicatorStyle,
-    LiquidGlassConfig, NewWindowPosition, OpacityRule, ScrollFocusSettle, ScrollingConfig,
-    TilingEngine, WidthRule,
+    CenteringPolicy, CosmicCompConfig, EffectsConfig, ForceGlassRule, HotCorner, IndicatorShape,
+    IndicatorStyle, LiquidGlassConfig, NewWindowPosition, OpacityRule, ScrollFocusSettle,
+    ScrollingConfig, TilingEngine, WidthRule, WindowAnimation,
 };
 use orbit_applet_corners::config::{
     self as corners, APPLET_CONFIG_ID as CORNERS_ID, BarCorners, CornersConfig, THEME_CONFIG_IDS,
     Target, ThemeCorners,
 };
+use orbit_applet_glass::config::{APPLET_CONFIG_ID as GLASS_ID, GlassPrefs};
 use tracing::error;
 
 const APP_ID: &str = "com.studio72f.OrbitSettings";
@@ -53,6 +56,18 @@ const HOT_CORNERS: [HotCorner; 5] = [
 const ENGINES: [TilingEngine; 2] = [TilingEngine::Scrolling, TilingEngine::Classic];
 const SHAPES: [IndicatorShape; 2] = [IndicatorShape::Pill, IndicatorShape::Square];
 const POSITIONS: [NewWindowPosition; 2] = [NewWindowPosition::AfterFocused, NewWindowPosition::End];
+const ANIMATIONS: [WindowAnimation; 3] = [
+    WindowAnimation::Off,
+    WindowAnimation::Fade,
+    WindowAnimation::Pop,
+];
+/// How many changes Undo can step back through.
+const HISTORY_LIMIT: usize = 50;
+/// Panel and menu opacity range, the Glass applet's.
+const PANEL_OPACITY_RANGE: (f64, f64) = (0.0, 1.0);
+/// Where Export writes and Import reads, under the home folder. The command
+/// line takes any path.
+const PROFILE_FILE: &str = "orbit-settings.ron";
 
 /// Everything the app writes to. Only opened inside an Orbit session.
 struct Writers {
@@ -62,6 +77,8 @@ struct Writers {
     themes: Vec<(&'static str, Config)>,
     corners_prefs: Option<Config>,
     files: Option<Config>,
+    /// The Glass applet's own settings, where panel opacity is pinned.
+    glass_prefs: Option<Config>,
 }
 
 pub struct App {
@@ -98,6 +115,19 @@ pub struct App {
     new_value: f64,
     /// App IDs of open windows, offered in the add form.
     open_apps: Vec<String>,
+    animation_options: Vec<String>,
+    /// Earlier settings, newest last, for Undo.
+    history: Vec<profile::Profile>,
+    search: String,
+    /// The Glass applet's settings: panel opacity and the theme's own maps.
+    glass_prefs: GlassPrefs,
+    /// Panel opacity slider position while held.
+    panel_opacity: f64,
+    /// A short confirmation, such as where Export saved.
+    notice: Option<String>,
+    /// When the welcome picture started moving.
+    demo_start: std::time::Instant,
+    demo_now: std::time::Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -137,6 +167,17 @@ pub enum Toggle {
     DesktopTrash,
     DesktopDrives,
     BluetoothAudioSink,
+    RubberBand,
+    GameMode,
+    GameGlass,
+    GameHotCorner,
+    GameGestures,
+    BatteryMode,
+    BatteryGlass,
+    BatteryBlur,
+    BatteryAnimations,
+    FrameOverlay,
+    OwnPanelOpacity,
 }
 
 #[derive(Clone, Debug)]
@@ -181,6 +222,18 @@ pub enum Message {
     Report,
     Dismiss,
     BluetoothApplied(Result<(), String>),
+    AnimationSpeed(f64),
+    WindowAnimation(usize),
+    ResetEffects,
+    Preset(Preset),
+    Undo,
+    Search(String),
+    PanelOpacity(f64),
+    PanelOpacityReleased,
+    Export,
+    Import,
+    /// A frame of the welcome picture.
+    Tick(std::time::Instant),
 }
 
 impl App {
@@ -243,6 +296,111 @@ impl App {
                 format!("{COMP_ID}/scrolling: {err}"),
             ));
         }
+    }
+
+    fn save_effects(&mut self) {
+        let Some(w) = self.writers.as_ref() else {
+            return;
+        };
+        if let Err(err) = w.comp.set("effects", &self.config.effects) {
+            error!(?err, "Failed to write effects");
+            self.fail(Failure::new("ORB-P11", format!("{COMP_ID}/effects: {err}")));
+        }
+    }
+
+    fn save_engine(&mut self) {
+        let Some(w) = self.writers.as_ref() else {
+            return;
+        };
+        if let Err(err) = w.comp.set("tiling_engine", self.config.tiling_engine) {
+            error!(?err, "Failed to write tiling_engine");
+            self.fail(Failure::new(
+                "ORB-P11",
+                format!("{COMP_ID}/tiling_engine: {err}"),
+            ));
+        }
+    }
+
+    /// The compositor settings Undo, presets and import cover.
+    fn snapshot(&self) -> profile::Profile {
+        profile::Profile {
+            tiling_engine: Some(self.config.tiling_engine),
+            scrolling: Some(self.config.scrolling.clone()),
+            liquid_glass: Some(self.config.liquid_glass.clone()),
+            effects: Some(self.config.effects.clone()),
+        }
+    }
+
+    /// Put `p`'s keys in place and save them.
+    fn restore(&mut self, p: profile::Profile) {
+        let glass_was = self.config.liquid_glass.enabled;
+        if let Some(v) = p.tiling_engine {
+            self.config.tiling_engine = v;
+        }
+        if let Some(v) = p.scrolling.clone() {
+            self.config.scrolling = v;
+        }
+        if let Some(v) = p.liquid_glass.clone() {
+            self.config.liquid_glass = v;
+        }
+        if let Some(v) = p.effects.clone() {
+            self.config.effects = v;
+        }
+        if let Some(w) = self.writers.as_ref()
+            && let Err(e) = profile::apply(&w.comp, &p)
+        {
+            error!(
+                code = e.code(),
+                detail = e.detail(),
+                "Failed to save settings"
+            );
+            self.fail(Failure::new(e.code(), e.detail()));
+        }
+        self.rebuild_width_options();
+        if glass_was != self.config.liquid_glass.enabled && self.glass_prefs.opacity.is_some() {
+            self.sync_panel_opacity();
+        }
+    }
+
+    fn save_glass_prefs(&mut self) {
+        if let Some(helper) = self.writers.as_ref().and_then(|w| w.glass_prefs.as_ref())
+            && let Err(err) = self.glass_prefs.write_entry(helper)
+        {
+            error!(?err, "Failed to save the Glass applet's settings");
+            self.fail(Failure::new("ORB-P24", format!("{GLASS_ID}: {err}")));
+        }
+    }
+
+    /// Put the theme's panel and menu opacity where the settings say: the
+    /// pinned value while glass is on, the theme's own otherwise. The same
+    /// rule the Glass applet follows, so either can change it.
+    fn sync_panel_opacity(&mut self) {
+        use orbit_applet_glass::theme_alpha;
+        let result = match (self.config.liquid_glass.enabled, self.glass_prefs.opacity) {
+            (true, Some(alpha)) => {
+                if self.glass_prefs.saved_dark.is_none() && self.glass_prefs.saved_light.is_none() {
+                    let (dark, light) = theme_alpha::current_maps();
+                    self.glass_prefs.saved_dark = dark;
+                    self.glass_prefs.saved_light = light;
+                    self.save_glass_prefs();
+                }
+                let map = theme_alpha::uniform(alpha);
+                theme_alpha::apply(Some(map), Some(map))
+            }
+            _ => theme_alpha::apply(self.glass_prefs.saved_dark, self.glass_prefs.saved_light),
+        };
+        if let Err(e) = result {
+            self.fail(Failure::new("ORB-P24", format!("{}: {}", e.code, e.detail)));
+        }
+    }
+
+    /// The welcome picture holds still when animations are off.
+    fn demo_still(&self) -> bool {
+        self.config.effects.window_animation == WindowAnimation::Off
+    }
+
+    fn profile_path() -> Option<std::path::PathBuf> {
+        std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(PROFILE_FILE))
     }
 
     /// Pin `value` for the Corners applet and write it where `target` lives.
@@ -469,6 +627,12 @@ impl App {
                 .push(text::title2(fl!("welcome-title")))
                 .push(text::body(fl!("welcome-body")))
                 .into(),
+            container(crate::demo::view(
+                self.demo_now.duration_since(self.demo_start).as_secs_f32(),
+                self.demo_still(),
+            ))
+            .center_x(Length::Fill)
+            .into(),
             moves.into(),
             self.feel_section().title(fl!("welcome-feel")).into(),
             text::caption(fl!("welcome-feel-note")).into(),
@@ -673,6 +837,139 @@ impl App {
         settings::view_column(children).into()
     }
 
+    /// Starting points. Each sets a few settings together; every one of them
+    /// stays on its own page to change afterwards.
+    fn presets_section(&self) -> settings::Section<'_, Message> {
+        let mut section = settings::section().title(fl!("section-presets"));
+        for preset in Preset::ALL {
+            let in_use = preset.matches(&self.config);
+            let button = if in_use {
+                button::standard(fl!("preset-in-use"))
+            } else {
+                button::standard(fl!("preset-use")).on_press(Message::Preset(preset))
+            };
+            section = section.add(
+                settings::item::builder(preset.title())
+                    .description(preset.note())
+                    .control(button),
+            );
+        }
+        section
+    }
+
+    fn effects_view(&self) -> Element<'_, Message> {
+        let e = &self.config.effects;
+        let s = &self.config.scrolling;
+        let motion = settings::section()
+            .title(fl!("section-motion"))
+            .add(Self::slider_item(
+                fl!("animation-speed"),
+                Some(fl!("animation-speed-note")),
+                format!("{:.1}×", e.animation_speed),
+                EffectsConfig::ANIMATION_SPEED_RANGE,
+                e.animation_speed,
+                0.1,
+                Message::AnimationSpeed,
+                Message::Released,
+            ))
+            .add(
+                settings::item::builder(fl!("window-animation"))
+                    .description(fl!("window-animation-note"))
+                    .control(dropdown(
+                        &self.animation_options,
+                        ANIMATIONS.iter().position(|a| *a == e.window_animation),
+                        Message::WindowAnimation,
+                    )),
+            )
+            .add(
+                settings::item::builder(fl!("rubber-band"))
+                    .description(fl!("rubber-band-note"))
+                    .toggler(s.rubber_band, |v| Message::Toggle(Toggle::RubberBand, v)),
+            );
+        let f = e.fullscreen;
+        let mut game = settings::section().title(fl!("section-game-mode")).add(
+            settings::item::builder(fl!("game-mode"))
+                .description(fl!("game-mode-note"))
+                .toggler(f.enabled, |v| Message::Toggle(Toggle::GameMode, v)),
+        );
+        if f.enabled {
+            game = game
+                .add(
+                    settings::item::builder(fl!("game-glass"))
+                        .toggler(f.glass, |v| Message::Toggle(Toggle::GameGlass, v)),
+                )
+                .add(
+                    settings::item::builder(fl!("game-hot-corner"))
+                        .toggler(f.hot_corner, |v| Message::Toggle(Toggle::GameHotCorner, v)),
+                )
+                .add(
+                    settings::item::builder(fl!("game-gestures"))
+                        .description(fl!("game-gestures-note"))
+                        .toggler(f.gestures, |v| Message::Toggle(Toggle::GameGestures, v)),
+                );
+        }
+        let b = e.on_battery;
+        let mut battery = settings::section().title(fl!("section-battery")).add(
+            settings::item::builder(fl!("battery-mode"))
+                .description(fl!("battery-mode-note"))
+                .toggler(b.enabled, |v| Message::Toggle(Toggle::BatteryMode, v)),
+        );
+        if b.enabled {
+            battery = battery
+                .add(
+                    settings::item::builder(fl!("battery-glass"))
+                        .toggler(b.glass, |v| Message::Toggle(Toggle::BatteryGlass, v)),
+                )
+                .add(
+                    settings::item::builder(fl!("battery-blur"))
+                        .toggler(b.backdrop_blur, |v| Message::Toggle(Toggle::BatteryBlur, v)),
+                )
+                .add(
+                    settings::item::builder(fl!("battery-animations")).toggler(b.animations, |v| {
+                        Message::Toggle(Toggle::BatteryAnimations, v)
+                    }),
+                );
+        }
+        let diagnostics = settings::section().title(fl!("section-diagnostics")).add(
+            settings::item::builder(fl!("frame-overlay"))
+                .description(fl!("frame-overlay-note"))
+                .toggler(e.frame_overlay, |v| {
+                    Message::Toggle(Toggle::FrameOverlay, v)
+                }),
+        );
+        settings::view_column(vec![
+            self.presets_section().into(),
+            motion.into(),
+            game.into(),
+            battery.into(),
+            diagnostics.into(),
+            row::with_capacity(1)
+                .push(button::standard(fl!("reset-effects")).on_press(Message::ResetEffects))
+                .into(),
+        ])
+        .into()
+    }
+
+    fn search_view(&self) -> Element<'_, Message> {
+        let hits = pages::search(&self.search);
+        if hits.is_empty() {
+            return settings::view_column(vec![
+                text::body(fl!("search-none", query = self.search.trim().to_owned())).into(),
+            ])
+            .into();
+        }
+        let mut section = settings::section();
+        for (name, page) in hits {
+            section = section.add(settings::item(
+                name,
+                button::text(page.title())
+                    .trailing_icon(icon::from_name("go-next-symbolic").size(16))
+                    .on_press(Message::Go(page)),
+            ));
+        }
+        settings::view_column(vec![section.into()]).into()
+    }
+
     fn appearance_view(&self) -> Element<'_, Message> {
         let s = &self.config.scrolling;
         let g = &self.config.liquid_glass;
@@ -725,11 +1022,31 @@ impl App {
             Message::Released,
         ));
 
-        let glass = settings::section().title(fl!("section-glass")).add(
+        let mut glass = settings::section().title(fl!("section-glass")).add(
             settings::item::builder(fl!("liquid-glass"))
                 .description(fl!("liquid-glass-note"))
                 .toggler(g.enabled, |v| Message::Toggle(Toggle::Glass, v)),
         );
+        if g.enabled {
+            let own = self.glass_prefs.opacity.is_some();
+            glass = glass.add(
+                settings::item::builder(fl!("panel-opacity-own"))
+                    .description(fl!("panel-opacity-own-note"))
+                    .toggler(own, |v| Message::Toggle(Toggle::OwnPanelOpacity, v)),
+            );
+            if own {
+                glass = glass.add(Self::slider_item(
+                    fl!("panel-opacity"),
+                    Some(fl!("panel-opacity-note")),
+                    percent(self.panel_opacity),
+                    PANEL_OPACITY_RANGE,
+                    self.panel_opacity,
+                    0.01,
+                    Message::PanelOpacity,
+                    Message::PanelOpacityReleased,
+                ));
+            }
+        }
         let mut groups: Vec<Element<'_, Message>> = Vec::new();
         if g.enabled {
             for group in GlassGroup::ALL {
@@ -742,10 +1059,16 @@ impl App {
                 let header = row::with_capacity(2)
                     .align_y(Alignment::Center)
                     .push(text::heading(group.title()).width(Length::Fill))
-                    .push(
+                    .push(widget::tooltip(
                         button::icon(icon::from_name(chevron))
                             .on_press(Message::ToggleGroup(group)),
-                    );
+                        text::body(if open {
+                            fl!("collapse-group", group = group.title())
+                        } else {
+                            fl!("expand-group", group = group.title())
+                        }),
+                        widget::tooltip::Position::Bottom,
+                    ));
                 let mut section = settings::section().header(header);
                 if open {
                     for &knob in group.knobs() {
@@ -769,7 +1092,6 @@ impl App {
             vec![desktop.into(), blur.into(), glass.into()];
         children.extend(groups);
         children.push(self.blur_rules_section().into());
-        children.push(text::caption(fl!("glass-elsewhere")).into());
         children.push(
             row::with_capacity(1)
                 .push(button::standard(fl!("reset-glass")).on_press(Message::ResetGlass))
@@ -1059,8 +1381,27 @@ impl App {
 
     fn about_view(&self) -> Element<'_, Message> {
         let spacing = theme::active().cosmic().spacing;
+        let mut transfer = settings::section()
+            .title(fl!("section-transfer"))
+            .add(
+                settings::item::builder(fl!("export"))
+                    .description(fl!("export-note", file = PROFILE_FILE))
+                    .control(button::standard(fl!("export")).on_press(Message::Export)),
+            )
+            .add(
+                settings::item::builder(fl!("import"))
+                    .description(fl!("import-note", file = PROFILE_FILE))
+                    .control(button::standard(fl!("import")).on_press(Message::Import)),
+            )
+            .add(settings::item_row(vec![
+                text::caption(fl!("transfer-cli")).into(),
+            ]));
+        if let Some(notice) = self.notice.as_ref() {
+            transfer = transfer.add(settings::item_row(vec![text::body(notice.clone()).into()]));
+        }
         settings::view_column(vec![
             text::body(fl!("about-body")).into(),
+            transfer.into(),
             settings::section()
                 .add(settings::item(fl!("version"), text::body(crate::VERSION)))
                 .add(settings::item(fl!("licence"), text::body("GPL-3.0")))
@@ -1153,6 +1494,9 @@ fn open_writers(
             themes,
             corners_prefs,
             files: None,
+            glass_prefs: Config::new(GLASS_ID, GlassPrefs::VERSION)
+                .map_err(|err| error!(?err, "Failed to open the Glass applet's settings"))
+                .ok(),
         },
         config,
         radii,
@@ -1219,6 +1563,18 @@ impl cosmic::Application for App {
             typed_app: String::new(),
             new_value: 0.5,
             open_apps: Vec::new(),
+            animation_options: vec![
+                fl!("animation-off"),
+                fl!("animation-fade"),
+                fl!("animation-pop"),
+            ],
+            history: Vec::new(),
+            search: String::new(),
+            glass_prefs: GlassPrefs::default(),
+            panel_opacity: 0.5,
+            notice: None,
+            demo_start: std::time::Instant::now(),
+            demo_now: std::time::Instant::now(),
         };
 
         if app.gate.is_none() {
@@ -1230,6 +1586,14 @@ impl cosmic::Application for App {
                 app.pins = pins;
                 app.welcomed = welcomed;
             }
+            if let Some(helper) = app.writers.as_ref().and_then(|w| w.glass_prefs.as_ref()) {
+                app.glass_prefs = GlassPrefs::get_entry(helper).unwrap_or_else(|(_, c)| c);
+            }
+            app.panel_opacity = app
+                .glass_prefs
+                .opacity
+                .or_else(orbit_applet_glass::theme_alpha::current_alpha)
+                .unwrap_or(0.5);
             match crate::desktop::open() {
                 Ok((helper, desktop)) => {
                     app.desktop = desktop;
@@ -1276,7 +1640,29 @@ impl cosmic::Application for App {
 
     fn on_nav_select(&mut self, id: nav_bar::Id) -> app::Task<Self::Message> {
         self.nav.activate(id);
+        self.search.clear();
         Task::none()
+    }
+
+    fn header_end(&self) -> Vec<Element<'_, Self::Message>> {
+        if self.writers.is_none() {
+            return Vec::new();
+        }
+        let undo = button::icon(icon::from_name("edit-undo-symbolic"))
+            .on_press_maybe((!self.history.is_empty()).then_some(Message::Undo));
+        vec![
+            widget::search_input(fl!("search-placeholder"), &self.search)
+                .on_input(Message::Search)
+                .on_clear(Message::Search(String::new()))
+                .width(Length::Fixed(240.0))
+                .into(),
+            widget::tooltip(
+                undo,
+                text::body(fl!("undo-note")),
+                widget::tooltip::Position::Bottom,
+            )
+            .into(),
+        ]
     }
 
     fn subscription(&self) -> Subscription<Self::Message> {
@@ -1287,12 +1673,18 @@ impl cosmic::Application for App {
             .core
             .watch_config::<CosmicCompConfig>(COMP_ID)
             .map(|update| Message::CompChanged(Box::new(update.config)));
+        let mut subs = vec![config];
         // The open-app list is only needed while the add form is open.
         if self.adding.is_some() {
-            Subscription::batch([config, open_apps().map(Message::Apps)])
-        } else {
-            config
+            subs.push(open_apps().map(Message::Apps));
         }
+        // The welcome picture only moves while it's on screen.
+        if self.page() == Page::Welcome && self.search.trim().is_empty() && !self.demo_still() {
+            subs.push(
+                cosmic::iced::time::every(std::time::Duration::from_millis(33)).map(Message::Tick),
+            );
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
@@ -1300,6 +1692,31 @@ impl cosmic::Application for App {
         if self.writers.is_none() && !matches!(message, Message::ToggleDetails | Message::Report) {
             return Task::none();
         }
+        // Undo steps back over the user's own changes: not changes from
+        // elsewhere, and a whole slider drag counts as one.
+        let records = !matches!(message, Message::CompChanged(_) | Message::Undo);
+        let before = records.then(|| self.snapshot());
+        let was_dragging = self.dragging;
+        let task = self.handle(message);
+        if let Some(before) = before
+            && before != self.snapshot()
+            && !(was_dragging && self.dragging)
+        {
+            self.history.push(before);
+            if self.history.len() > HISTORY_LIMIT {
+                self.history.remove(0);
+            }
+        }
+        task
+    }
+
+    fn view(&self) -> Element<'_, Self::Message> {
+        self.page_view()
+    }
+}
+
+impl App {
+    fn handle(&mut self, message: Message) -> app::Task<Message> {
         match message {
             Message::CompChanged(config) => {
                 if !self.dragging {
@@ -1349,6 +1766,53 @@ impl cosmic::Application for App {
                     Toggle::Glass => {
                         self.config.liquid_glass.enabled = on;
                         self.save_glass();
+                        if self.glass_prefs.opacity.is_some() {
+                            self.sync_panel_opacity();
+                        }
+                        return Task::none();
+                    }
+                    Toggle::RubberBand => s.rubber_band = on,
+                    Toggle::GameMode
+                    | Toggle::GameGlass
+                    | Toggle::GameHotCorner
+                    | Toggle::GameGestures
+                    | Toggle::BatteryMode
+                    | Toggle::BatteryGlass
+                    | Toggle::BatteryBlur
+                    | Toggle::BatteryAnimations
+                    | Toggle::FrameOverlay => {
+                        let e = &mut self.config.effects;
+                        match which {
+                            Toggle::GameMode => e.fullscreen.enabled = on,
+                            Toggle::GameGlass => e.fullscreen.glass = on,
+                            Toggle::GameHotCorner => e.fullscreen.hot_corner = on,
+                            Toggle::GameGestures => e.fullscreen.gestures = on,
+                            Toggle::BatteryMode => e.on_battery.enabled = on,
+                            Toggle::BatteryGlass => e.on_battery.glass = on,
+                            Toggle::BatteryBlur => e.on_battery.backdrop_blur = on,
+                            Toggle::BatteryAnimations => e.on_battery.animations = on,
+                            _ => e.frame_overlay = on,
+                        }
+                        self.save_effects();
+                        return Task::none();
+                    }
+                    Toggle::OwnPanelOpacity => {
+                        if on {
+                            self.glass_prefs.opacity = Some(self.panel_opacity);
+                            self.save_glass_prefs();
+                            self.sync_panel_opacity();
+                        } else {
+                            // Hand opacity back to the theme: its own maps go
+                            // back, then they're forgotten.
+                            self.glass_prefs.opacity = None;
+                            self.sync_panel_opacity();
+                            self.glass_prefs.saved_dark = None;
+                            self.glass_prefs.saved_light = None;
+                            self.save_glass_prefs();
+                            if let Some(alpha) = orbit_applet_glass::theme_alpha::current_alpha() {
+                                self.panel_opacity = alpha;
+                            }
+                        }
                         return Task::none();
                     }
                     Toggle::BlurTitleBars => {
@@ -1423,15 +1887,7 @@ impl cosmic::Application for App {
             Message::Engine(i) => {
                 if let Some(engine) = ENGINES.get(i) {
                     self.config.tiling_engine = *engine;
-                    if let Some(w) = self.writers.as_ref()
-                        && let Err(err) = w.comp.set("tiling_engine", engine)
-                    {
-                        error!(?err, "Failed to write tiling_engine");
-                        self.fail(Failure::new(
-                            "ORB-P11",
-                            format!("{COMP_ID}/tiling_engine: {err}"),
-                        ));
-                    }
+                    self.save_engine();
                 }
             }
             Message::IndicatorShape(i) => {
@@ -1644,11 +2100,101 @@ impl cosmic::Application for App {
                     self.fail(Failure::new("ORB-P19", err));
                 }
             }
+            Message::AnimationSpeed(v) => {
+                self.dragging = true;
+                let (a, b) = EffectsConfig::ANIMATION_SPEED_RANGE;
+                self.config.effects.animation_speed = ((v * 10.0).round() / 10.0).clamp(a, b);
+                self.save_effects();
+            }
+            Message::WindowAnimation(i) => {
+                if let Some(a) = ANIMATIONS.get(i) {
+                    self.config.effects.window_animation = *a;
+                    self.save_effects();
+                }
+            }
+            Message::ResetEffects => {
+                self.config.effects = EffectsConfig::default();
+                self.config.scrolling.rubber_band = ScrollingConfig::default().rubber_band;
+                self.save_effects();
+                self.save_scrolling();
+            }
+            Message::Preset(preset) => {
+                let mut config = self.config.clone();
+                preset.apply(&mut config);
+                let p = profile::Profile {
+                    tiling_engine: None,
+                    scrolling: Some(config.scrolling),
+                    liquid_glass: Some(config.liquid_glass),
+                    effects: Some(config.effects),
+                };
+                self.restore(p);
+            }
+            Message::Undo => {
+                if let Some(previous) = self.history.pop() {
+                    self.dragging = false;
+                    self.restore(previous);
+                }
+            }
+            Message::Search(text) => self.search = text,
+            Message::Tick(now) => self.demo_now = now,
+            Message::PanelOpacity(v) => {
+                // Rebuilding the theme restyles every app, so only on release.
+                self.panel_opacity = ((v * 100.0).round() / 100.0)
+                    .clamp(PANEL_OPACITY_RANGE.0, PANEL_OPACITY_RANGE.1);
+            }
+            Message::PanelOpacityReleased => {
+                if self.glass_prefs.opacity != Some(self.panel_opacity) {
+                    self.glass_prefs.opacity = Some(self.panel_opacity);
+                    self.save_glass_prefs();
+                    self.sync_panel_opacity();
+                }
+            }
+            Message::Export => {
+                self.notice = None;
+                let Some(path) = Self::profile_path() else {
+                    self.fail(Failure::new("ORB-P23", "HOME is not set"));
+                    return Task::none();
+                };
+                let result = profile::to_text(&self.snapshot()).and_then(|text| {
+                    std::fs::write(&path, format!("{text}\n")).map_err(|e| {
+                        profile::ProfileError::WriteFile(format!("{}: {e}", path.display()))
+                    })
+                });
+                match result {
+                    Ok(()) => {
+                        self.notice = Some(fl!(
+                            "export-done",
+                            file = crate::failure::redact(&path.display().to_string())
+                        ))
+                    }
+                    Err(e) => self.fail(Failure::new(e.code(), e.detail())),
+                }
+            }
+            Message::Import => {
+                self.notice = None;
+                let Some(path) = Self::profile_path() else {
+                    self.fail(Failure::new("ORB-P22", "HOME is not set"));
+                    return Task::none();
+                };
+                let parsed = std::fs::read_to_string(&path)
+                    .map_err(|e| profile::ProfileError::BadFile(format!("{}: {e}", path.display())))
+                    .and_then(|text| profile::parse(&text));
+                match parsed {
+                    Ok(p) => {
+                        self.restore(p);
+                        self.notice = Some(fl!(
+                            "import-done",
+                            file = crate::failure::redact(&path.display().to_string())
+                        ));
+                    }
+                    Err(e) => self.fail(Failure::new(e.code(), e.detail())),
+                }
+            }
         }
         Task::none()
     }
 
-    fn view(&self) -> Element<'_, Self::Message> {
+    fn page_view(&self) -> Element<'_, Message> {
         if let Some(gate) = self.gate.as_ref() {
             return self.gate_view(gate);
         }
@@ -1658,10 +2204,13 @@ impl cosmic::Application for App {
             return self.gate_view(f);
         }
         let spacing = theme::active().cosmic().spacing;
+        let searching = !self.search.trim().is_empty();
         let page = match self.page() {
+            _ if searching => self.search_view(),
             Page::Welcome => self.welcome_view(),
             Page::Scrolling => self.scrolling_view(),
             Page::Appearance => self.appearance_view(),
+            Page::Effects => self.effects_view(),
             Page::Corners => self.corners_view(),
             Page::Rules => self.rules_view(),
             Page::Shortcuts => self.shortcuts_view(),
@@ -1669,7 +2218,9 @@ impl cosmic::Application for App {
             Page::About => self.about_view(),
         };
         let mut content = column::with_capacity(3).spacing(spacing.space_m);
-        if self.page() != Page::Welcome {
+        if searching {
+            content = content.push(text::title3(fl!("search-results")));
+        } else if self.page() != Page::Welcome {
             content = content.push(text::title3(self.page().title()));
         }
         if let Some(f) = self.failure.as_ref() {

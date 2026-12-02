@@ -205,6 +205,7 @@ pub fn position_indicator_enabled() -> bool {
 /// fullscreen (the lower layers aren't drawn then anyway).
 pub fn wants_backdrop_blur(workspace: &Workspace) -> bool {
     BACKDROP_BLUR_ENABLED.load(Ordering::Relaxed)
+        && crate::backend::render::effects::backdrop_blur_allowed()
         && workspace.tiling_enabled
         && workspace.tiling_layer.mode() == TilingEngine::Scrolling
         && workspace.fullscreen_surfaces.is_empty()

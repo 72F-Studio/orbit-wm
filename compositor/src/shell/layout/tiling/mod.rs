@@ -85,6 +85,11 @@ pub use self::blocker::*;
 pub use self::grabs::*;
 
 pub const ANIMATION_DURATION: Duration = Duration::from_millis(200);
+/// Orbit: the strip's animation length after the user's animation speed and
+/// battery setting.
+pub fn animation_duration() -> Duration {
+    crate::backend::render::effects::scale_duration(ANIMATION_DURATION)
+}
 pub const MINIMIZE_ANIMATION_DURATION: Duration = Duration::from_millis(320);
 pub const MOUSE_ANIMATION_DELAY: Duration = Duration::from_millis(150);
 pub const INITIAL_MOUSE_ANIMATION_DELAY: Duration = Duration::from_millis(500);
@@ -838,7 +843,7 @@ impl TilingLayout {
         }
 
         let blocker = self.update_positions_for(&mut tree, gaps);
-        self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+        self.queue.push_tree(tree, animation_duration(), blocker);
     }
 
     pub fn map_internal<'a>(
@@ -857,7 +862,7 @@ impl TilingLayout {
         let duration = if minimize_rect.is_some() {
             MINIMIZE_ANIMATION_DURATION
         } else {
-            ANIMATION_DURATION
+            animation_duration()
         };
 
         TilingLayout::map_to_tree(
@@ -1078,7 +1083,7 @@ impl TilingLayout {
             new.output_enter(&self.output, new.bbox());
 
             let blocker = self.update_positions_for(&mut tree, gaps);
-            self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+            self.queue.push_tree(tree, animation_duration(), blocker);
         }
     }
 
@@ -1255,12 +1260,13 @@ impl TilingLayout {
 
                 TilingLayout::unmap_internal(&mut this_tree, &desc.node);
                 let blocker = this.update_positions_for(&mut this_tree, this_gaps);
-                this.queue.push_tree(this_tree, ANIMATION_DURATION, blocker);
+                this.queue
+                    .push_tree(this_tree, animation_duration(), blocker);
 
                 let blocker = other.update_positions_for(&mut other_tree, other_gaps);
                 other
                     .queue
-                    .push_tree(other_tree, ANIMATION_DURATION, blocker);
+                    .push_tree(other_tree, animation_duration(), blocker);
 
                 other.node_desc_to_focus(&NodeDesc {
                     handle: *other_handle,
@@ -1694,7 +1700,8 @@ impl TilingLayout {
 
         let this_gaps = this.gaps();
         let blocker = this.update_positions_for(&mut this_tree, this_gaps);
-        this.queue.push_tree(this_tree, ANIMATION_DURATION, blocker);
+        this.queue
+            .push_tree(this_tree, animation_duration(), blocker);
 
         let has_other_tree = other_tree.is_some();
         if let Some(mut other_tree) = other_tree {
@@ -1703,11 +1710,11 @@ impl TilingLayout {
                 let blocker = other.update_positions_for(&mut other_tree, other_gaps);
                 other
                     .queue
-                    .push_tree(other_tree, ANIMATION_DURATION, blocker);
+                    .push_tree(other_tree, animation_duration(), blocker);
             } else {
                 let blocker = this.update_positions_for(&mut other_tree, this_gaps);
                 this.queue
-                    .push_tree(other_tree, ANIMATION_DURATION, blocker);
+                    .push_tree(other_tree, animation_duration(), blocker);
             }
         }
 
@@ -1878,7 +1885,7 @@ impl TilingLayout {
             let duration = if minimizing {
                 MINIMIZE_ANIMATION_DURATION
             } else {
-                ANIMATION_DURATION
+                animation_duration()
             };
             let blocker = self.update_positions_for(&mut tree, gaps);
             if self.tiling_engine == TilingEngine::Scrolling {
@@ -2044,7 +2051,7 @@ impl TilingLayout {
     fn push_scrolling_animation(&mut self, tree: Tree<Data>, blocker: Option<TilingBlocker>) {
         debug_assert_eq!(self.tiling_engine, TilingEngine::Scrolling);
         self.queue
-            .push_retargetable_tree(tree, ANIMATION_DURATION, blocker);
+            .push_retargetable_tree(tree, animation_duration(), blocker);
     }
 
     /// Keep a newly focused scrolling column inside the output viewport.
@@ -2089,6 +2096,35 @@ impl TilingLayout {
             return None;
         }
         self.scrolling.strip_metrics()
+    }
+
+    /// Orbit: drag reorder in the strip overview. Moves `moving`'s column to
+    /// where `target`'s column is. Returns whether anything moved.
+    pub fn scrolling_move_window_to(
+        &mut self,
+        moving: &CosmicMapped,
+        target: &CosmicMapped,
+    ) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling {
+            return false;
+        }
+        let node = |mapped: &CosmicMapped| mapped.tiling_node_id.lock().unwrap().clone();
+        let (Some(moving), Some(target)) = (node(moving), node(target)) else {
+            return false;
+        };
+        let Some(index) = self.scrolling.column_index(&target) else {
+            return false;
+        };
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        if !self.scrolling.move_column_to_index(&moving, index) {
+            return false;
+        }
+        let gaps = self.gaps();
+        let blocker =
+            self.scrolling
+                .update_positions_ensuring(&self.output, &mut tree, gaps, Some(&moving));
+        self.push_scrolling_animation(tree, blocker);
+        true
     }
 
     /// Orbit: run a strip action. Returns `None` if the engine isn't
@@ -2223,6 +2259,18 @@ impl TilingLayout {
             return false;
         }
         if !self.scrolling.glide(throw, snap, center) {
+            return false;
+        }
+        let gaps = self.gaps();
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        let blocker = self.update_positions_for(&mut tree, gaps);
+        self.push_scrolling_animation(tree, blocker);
+        true
+    }
+
+    /// Orbit: spring a rubber-band stretch back when the fingers lift.
+    pub fn release_scrolling_overshoot(&mut self) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling || !self.scrolling.release_overshoot() {
             return false;
         }
         let gaps = self.gaps();
@@ -2422,7 +2470,7 @@ impl TilingLayout {
                     *mapped.tiling_node_id.lock().unwrap() = Some(new_id);
 
                     let blocker = self.update_positions_for(&mut tree, gaps);
-                    self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                    self.queue.push_tree(tree, animation_duration(), blocker);
                     return MoveResult::ShiftFocus(mapped.into());
                 }
                 StackMoveResult::Default => {} // continue normally
@@ -2498,7 +2546,7 @@ impl TilingLayout {
                     .remove_window(og_idx);
 
                 let blocker = self.update_positions_for(&mut tree, gaps);
-                self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                self.queue.push_tree(tree, animation_duration(), blocker);
                 return MoveResult::Done;
             }
 
@@ -2524,7 +2572,7 @@ impl TilingLayout {
                     .remove_window(og_idx);
 
                 let blocker = self.update_positions_for(&mut tree, gaps);
-                self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                self.queue.push_tree(tree, animation_duration(), blocker);
                 return MoveResult::Done;
             }
 
@@ -2680,7 +2728,7 @@ impl TilingLayout {
                 };
 
                 let blocker = self.update_positions_for(&mut tree, gaps);
-                self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                self.queue.push_tree(tree, animation_duration(), blocker);
                 return result;
             }
 
@@ -3007,7 +3055,7 @@ impl TilingLayout {
             *orientation = new_orientation;
 
             let blocker = self.update_positions_for(&mut tree, gaps);
-            self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+            self.queue.push_tree(tree, animation_duration(), blocker);
         }
     }
 
@@ -3127,7 +3175,7 @@ impl TilingLayout {
         };
 
         let blocker = self.update_positions_for(&mut tree, gaps);
-        self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+        self.queue.push_tree(tree, animation_duration(), blocker);
 
         Some(result)
     }
@@ -3204,7 +3252,7 @@ impl TilingLayout {
                     };
 
                     let blocker = self.update_positions_for(&mut tree, gaps);
-                    self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                    self.queue.push_tree(tree, animation_duration(), blocker);
 
                     return Some(KeyboardFocusTarget::Element(mapped));
                 }
@@ -3219,7 +3267,7 @@ impl TilingLayout {
 
         let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
         let blocker = self.update_positions_for(&mut tree, gaps);
-        self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+        self.queue.push_tree(tree, animation_duration(), blocker);
     }
 
     #[profiling::function]
@@ -3703,7 +3751,8 @@ impl TilingLayout {
                 if self.tiling_engine == TilingEngine::Scrolling {
                     self.queue.push_direct_tree(new_tree, blocker);
                 } else {
-                    self.queue.push_tree(new_tree, ANIMATION_DURATION, blocker);
+                    self.queue
+                        .push_tree(new_tree, animation_duration(), blocker);
                 }
             }
         }
@@ -3907,7 +3956,7 @@ impl TilingLayout {
         if self.tiling_engine == TilingEngine::Scrolling {
             self.push_scrolling_animation(tree, blocker);
         } else {
-            self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+            self.queue.push_tree(tree, animation_duration(), blocker);
         }
 
         let location = self.element_geometry(&mapped).unwrap().loc;
@@ -4577,7 +4626,7 @@ impl TilingLayout {
                 if self.tiling_engine == TilingEngine::Scrolling {
                     self.queue.push_direct_tree(tree, blocker);
                 } else {
-                    self.queue.push_tree(tree, ANIMATION_DURATION, blocker);
+                    self.queue.push_tree(tree, animation_duration(), blocker);
                 }
             }
             return;
@@ -4847,9 +4896,9 @@ impl TilingLayout {
         }
 
         let duration = if target_zone.is_window_zone() && !old_target_zone.is_window_zone() {
-            ANIMATION_DURATION * 2
+            animation_duration() * 2
         } else {
-            ANIMATION_DURATION
+            animation_duration()
         };
 
         let mut tree = tree.copy_clone();
@@ -5047,7 +5096,7 @@ impl TilingLayout {
         TilingLayout::merge_trees(src, &mut dst, orientation);
 
         let blocker = self.update_positions_for(&mut dst, gaps);
-        self.queue.push_tree(dst, ANIMATION_DURATION, blocker);
+        self.queue.push_tree(dst, animation_duration(), blocker);
     }
 
     fn merge_trees(src: Tree<Data>, dst: &mut Tree<Data>, orientation: Orientation) {
@@ -7063,7 +7112,8 @@ fn render_new_tree(
                     old_geo != new_geo,
                 )
             } else {
-                (new_geo, percentage, false)
+                // Orbit: a window that wasn't in the old tree is opening.
+                appear(new_geo, percentage)
             };
 
             if let Data::Mapped { mapped, .. } = data
@@ -7073,6 +7123,35 @@ fn render_new_tree(
             }
             processor(node_id, data, geo, original_geo, alpha, animating)
         });
+}
+
+/// Orbit: the smallest a window starts at when it pops open.
+const POP_START_SCALE: f64 = 0.92;
+
+/// Orbit: geometry, alpha and whether it's animating for a window that is
+/// `percentage` through opening, by the `effects.window_animation` setting.
+fn appear<C>(geo: Rectangle<i32, C>, percentage: f32) -> (Rectangle<i32, C>, f32, bool) {
+    use cosmic_comp_config::WindowAnimation;
+    match crate::backend::render::effects::config().window_animation {
+        WindowAnimation::Off => (geo, 1.0, false),
+        WindowAnimation::Fade => (geo, percentage, false),
+        WindowAnimation::Pop => {
+            let t = percentage.clamp(0.0, 1.0) as f64;
+            // Ease out, so the grow slows into place.
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let scale = POP_START_SCALE + (1.0 - POP_START_SCALE) * eased;
+            if scale >= 0.999 {
+                return (geo, percentage, false);
+            }
+            let w = (geo.size.w as f64 * scale).round() as i32;
+            let h = (geo.size.h as f64 * scale).round() as i32;
+            let loc = (
+                geo.loc.x + (geo.size.w - w) / 2,
+                geo.loc.y + (geo.size.h - h) / 2,
+            );
+            (Rectangle::new(loc.into(), (w, h).into()), percentage, true)
+        }
+    }
 }
 
 fn scale_to_center<C>(
@@ -7107,6 +7186,17 @@ fn scale_to_center<C>(
 mod tests {
     use super::*;
     use smithay::output::{Mode, PhysicalProperties, Subpixel};
+
+    #[test]
+    fn opening_windows_pop_from_their_centre() {
+        let geo: Rectangle<i32, Local> = Rectangle::new((100, 100).into(), (1000, 500).into());
+        let (start, alpha, animating) = appear(geo, 0.0);
+        assert!(animating && alpha == 0.0);
+        assert_eq!(start.size.w, 920);
+        assert_eq!(start.loc.x + start.size.w / 2, geo.loc.x + geo.size.w / 2);
+        let (end, alpha, animating) = appear(geo, 1.0);
+        assert_eq!((end, alpha, animating), (geo, 1.0, false));
+    }
 
     fn test_output() -> Output {
         Output::new(
@@ -7264,8 +7354,8 @@ mod tests {
 
         let mut queue = TreeQueue::default();
         queue.push_tree(source, Duration::ZERO, None);
-        queue.push_retargetable_tree(target, ANIMATION_DURATION, None);
-        queue.animation_start = Some(Instant::now() - ANIMATION_DURATION / 2);
+        queue.push_retargetable_tree(target, animation_duration(), None);
+        queue.animation_start = Some(Instant::now() - animation_duration() / 2);
 
         let mut final_target = queue.trees.back().unwrap().0.copy_clone();
         final_target
@@ -7273,10 +7363,10 @@ mod tests {
             .unwrap()
             .data_mut()
             .update_geometry(Rectangle::new((200, 0).into(), (600, 800).into()));
-        queue.push_retargetable_tree(final_target, ANIMATION_DURATION, None);
+        queue.push_retargetable_tree(final_target, animation_duration(), None);
 
         assert_eq!(queue.trees.len(), 2);
-        assert_eq!(queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(queue.trees.back().unwrap().1, animation_duration());
         let current_x = queue
             .trees
             .front()
@@ -7530,24 +7620,24 @@ mod tests {
         queue.push_tree(Tree::new(), Duration::ZERO, None);
         queue.push_retargetable_tree(
             Tree::new(),
-            ANIMATION_DURATION,
+            animation_duration(),
             Some(TilingBlocker::new(std::iter::empty())),
         );
 
         for _ in 0..32 {
-            queue.push_retargetable_tree(Tree::new(), ANIMATION_DURATION, None);
+            queue.push_retargetable_tree(Tree::new(), animation_duration(), None);
             assert_eq!(queue.trees.len(), 2);
         }
 
         assert!(queue.retired_blocker.is_some());
-        assert_eq!(queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(queue.trees.back().unwrap().1, animation_duration());
     }
 
     #[test]
     fn direct_input_interrupts_scrolling_animation_and_stays_immediate() {
         let mut queue = TreeQueue::default();
         queue.push_tree(Tree::new(), Duration::ZERO, None);
-        queue.push_retargetable_tree(Tree::new(), ANIMATION_DURATION, None);
+        queue.push_retargetable_tree(Tree::new(), animation_duration(), None);
         queue.animation_start = Some(Instant::now());
 
         let direct = queue.prepare_direct_tree();
@@ -7604,14 +7694,14 @@ mod tests {
             Some(&third),
         );
         layout.push_scrolling_animation(focused, blocker);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         assert!(layout.scrolling.request_center(&third));
         let mut centered = layout.tree().copy_clone();
         let blocker = layout.update_positions_for(&mut centered, layout.gaps());
         layout.push_scrolling_animation(centered, blocker);
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
     }
 
     #[test]
@@ -7651,7 +7741,7 @@ mod tests {
             .unwrap();
         layout
             .queue
-            .push_tree(transient_tree, ANIMATION_DURATION, None);
+            .push_tree(transient_tree, animation_duration(), None);
         layout.queue.animation_start = Some(Instant::now());
         layout.last_overview_hover = Some((None, TargetZone::Initial));
 
@@ -7855,7 +7945,7 @@ mod tests {
         layout.scrolling.finish_drag(Some(&replacement), target);
         let blocker = layout.update_positions_for(&mut dropped, layout.gaps());
         layout.push_scrolling_animation(dropped, blocker);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         assert_eq!(
             layout.scrolling.column_order(),
@@ -7923,7 +8013,7 @@ mod tests {
         layout.scrolling.finish_drag(Some(&replacement), target);
         let blocker = layout.update_positions_for(&mut dropped, layout.gaps());
         layout.push_scrolling_animation(dropped, blocker);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         assert_eq!(
             layout.scrolling.column_tiles(),
@@ -8044,7 +8134,7 @@ mod tests {
         let mut animated = layout.tree().copy_clone();
         let blocker = layout.update_positions_for(&mut animated, layout.gaps());
         layout.push_scrolling_animation(animated, blocker);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
         assert_eq!(
             layout
                 .scrolling
@@ -8061,19 +8151,19 @@ mod tests {
         let blocker = layout.update_positions_for(&mut animated, layout.gaps());
         layout.push_scrolling_animation(animated, blocker);
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Outwards));
         assert_eq!(layout.scrolling.column_width_fractions(), [0.66, 1.0, 0.66]);
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Inwards));
         assert_eq!(
             layout.scrolling.column_width_fractions(),
             [0.66, 0.66, 0.66]
         );
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         let queued = layout.queue.trees.len();
         let unavailable = layout.tree().root_node_id().unwrap().clone();
@@ -8482,7 +8572,7 @@ mod tests {
             assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Outwards));
             assert_eq!(layout.scrolling.column_width_fractions()[0], expected);
             assert_eq!(layout.queue.trees.len(), 2);
-            assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+            assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
             let target = &layout.queue.trees.back().unwrap().0;
             let expected_width = layout.scrolling.column_widths()[0];
@@ -8500,11 +8590,11 @@ mod tests {
             assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Inwards));
             assert_eq!(layout.scrolling.column_width_fractions()[0], expected);
             assert_eq!(layout.queue.trees.len(), 2);
-            assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+            assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
         }
 
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Outwards));
-        layout.queue.animation_start = Some(Instant::now() - ANIMATION_DURATION / 2);
+        layout.queue.animation_start = Some(Instant::now() - animation_duration() / 2);
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Inwards));
         assert_eq!(layout.scrolling.column_width_fractions()[0], 0.66);
         assert_eq!(layout.queue.trees.len(), 2);
@@ -8553,7 +8643,7 @@ mod tests {
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Outwards));
         assert_eq!(layout.scrolling.column_width_fractions()[0], 1.0);
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
 
         layout.queue.animation_start = Some(Instant::now());
         assert_eq!(
@@ -8566,7 +8656,7 @@ mod tests {
         assert!(layout.cycle_scrolling_column_width_for(&second, ResizeDirection::Inwards));
         assert_eq!(layout.scrolling.column_width_fractions()[0], 0.66);
         assert_eq!(layout.queue.trees.len(), 2);
-        assert_eq!(layout.queue.trees.back().unwrap().1, ANIMATION_DURATION);
+        assert_eq!(layout.queue.trees.back().unwrap().1, animation_duration());
     }
 
     #[test]
@@ -8574,7 +8664,7 @@ mod tests {
         let mut layout = empty_layout(TilingEngine::Classic);
         layout.queue.push_tree(
             Tree::new(),
-            ANIMATION_DURATION,
+            animation_duration(),
             Some(TilingBlocker::new(std::iter::empty())),
         );
 

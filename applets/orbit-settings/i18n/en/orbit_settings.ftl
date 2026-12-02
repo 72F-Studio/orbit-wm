@@ -4,6 +4,7 @@ app-title = Orbit Settings
 page-welcome = Welcome
 page-scrolling = Scrolling
 page-appearance = Glass and blur
+page-effects = Motion and performance
 page-corners = Corners
 page-rules = Window rules
 page-shortcuts = Shortcuts
@@ -101,7 +102,10 @@ liquid-glass-note = Blurred panels, menus and apps bend the background at their 
 section-shape = Shape
 section-light = Light
 section-material = Material
-glass-elsewhere = Panel and menu background opacity is in the Glass applet for now.
+panel-opacity-own = Set panel and menu opacity here
+panel-opacity-own-note = Off leaves it to your theme. The Glass applet shows the same setting.
+panel-opacity = Panel and menu opacity
+panel-opacity-note = Applies when you let go. Lower shows more of the glass.
 section-blur-rules = Blur behind apps
 blur-rules-empty = No apps get blur yet. Apps that ask for blur still get it. Press + to add one.
 add-blur-rule = Add blur rule
@@ -142,6 +146,53 @@ contrast-note = Contrast of what shows through.
 grain = Grain
 grain-note = Fine noise that hides banding in soft gradients.
 reset-glass = Reset glass to Orbit defaults
+
+collapse-group = Hide { $group }
+expand-group = Show { $group }
+
+## Motion and performance
+section-presets = Starting points
+preset-calm = Calm
+preset-calm-note = Softer, slower motion. Glass on, and the strip centres the window you move to.
+preset-fast = Fast
+preset-fast-note = Quick motion with nothing extra: no glass, no glide, no flash.
+preset-laptop = Laptop
+preset-laptop-note = Full effects on the charger. On battery, plain blur and quicker motion.
+preset-use = Use
+preset-in-use = In use
+section-motion = Motion
+animation-speed = Animation speed
+animation-speed-note = How fast the strip and windows move. 1.0 is Orbit's normal speed.
+window-animation = New windows
+window-animation-note = How a window appears when it opens.
+animation-off = Appear at once
+animation-fade = Fade in
+animation-pop = Fade and grow
+rubber-band = Stretch at the ends
+rubber-band-note = Swiping past the first or last window pulls the strip a little, then it springs back.
+section-game-mode = Game mode
+game-mode = Ease off for fullscreen apps
+game-mode-note = Applies on a screen showing a fullscreen game or video.
+game-glass = Plain blur instead of glass
+game-hot-corner = Turn off the hot corner
+game-gestures = Turn off three-finger swipes
+game-gestures-note = For games that use the touchpad.
+section-battery = On battery
+battery-mode = Save power on battery
+battery-mode-note = Applies while unplugged and switches back when you plug in.
+battery-glass = Plain blur instead of glass
+battery-blur = Turn off the blurred desktop
+battery-animations = Quicker animations
+section-diagnostics = Diagnostics
+frame-overlay = Show frame timing
+frame-overlay-note = Bars in the top left corner, one per frame. Green is on time, amber is a little late, red dropped frames.
+reset-effects = Reset motion and performance to Orbit defaults
+
+## Search and undo
+search-placeholder = Search settings
+search-results = Search results
+search-none = Nothing matches "{ $query }".
+undo-note = Undo the last change
 
 ## Corners
 corners-note = Changing Roundness in COSMIC Settings replaces these. The Corners applet puts your values back while it's in the panel.
@@ -206,6 +257,14 @@ version = Version
 licence = Licence
 report-problem = Report a problem
 show-welcome = Show welcome again
+section-transfer = Your settings
+export = Export
+export-note = Saves scrolling, glass and motion settings to { $file } in your home folder.
+import = Import
+import-note = Reads { $file } from your home folder. Settings it leaves out stay as they are.
+transfer-cli = For any other file, use orbit-settings export and orbit-settings import in a terminal.
+export-done = Saved to { $file }.
+import-done = Imported { $file }. Undo puts the old settings back.
 
 ## Failures
 view-more = View more
@@ -272,3 +331,26 @@ bt-audio-sink-applying = Restarting WirePlumber…
 p19-headline = Bluetooth audio setting didn't apply
 p19-description = The WirePlumber config couldn't be written or WirePlumber couldn't be restarted. Try again.
 p19-why = Updating the WirePlumber Bluetooth roles drop-in failed.
+
+p20-headline = There's no setting by that name
+p20-description = Check the spelling. orbit-settings list shows every setting and its path.
+p20-why = The path doesn't match any of Orbit's settings.
+
+p21-headline = That value doesn't fit the setting
+p21-description = Nothing was changed. orbit-settings get shows the current value and its kind.
+p21-why = The value is the wrong kind for this setting, such as text where it expects on or off.
+
+p22-headline = Those settings couldn't be imported
+p22-description = Nothing was changed. Use a file made by Export, or by orbit-settings export.
+p22-why = The file couldn't be read, or it isn't an Orbit settings file.
+
+p23-headline = The settings file wasn't saved
+p23-description = Pick another folder, or check there's space left.
+p23-why = Writing the export file failed.
+
+## Command line
+cli-imported = Imported: { $keys }
+
+p24-headline = Panel opacity didn't change
+p24-description = Your theme kept its old opacity. Try again, or close COSMIC Settings first if it's open.
+p24-why = Reading or writing the theme's opacity, or the Glass applet's settings, failed.
