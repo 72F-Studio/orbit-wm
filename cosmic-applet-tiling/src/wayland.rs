@@ -32,13 +32,21 @@ use wayland_client::{
     protocol::wl_output::{self, WlOutput},
 };
 
+/// Orbit: what the Wayland thread reports to the applet.
+#[derive(Debug, Clone)]
+pub enum WaylandEvent {
+    Tiling(TilingState),
+    /// Logical height of the panel's output, used to cap the popup.
+    OutputHeight(i32),
+}
+
 #[derive(Debug, Clone)]
 pub enum AppRequest {
     TilingState(TilingState),
     DefaultBehavior(TilingState),
 }
 
-pub fn spawn_workspaces(tx: mpsc::Sender<TilingState>) -> SyncSender<AppRequest> {
+pub fn spawn_workspaces(tx: mpsc::Sender<WaylandEvent>) -> SyncSender<AppRequest> {
     let (workspaces_tx, workspaces_rx) = calloop::channel::sync_channel(100);
 
     let socket = std::env::var("X_PRIVILEGED_WAYLAND_SOCKET")
@@ -157,7 +165,7 @@ pub fn spawn_workspaces(tx: mpsc::Sender<TilingState>) -> SyncSender<AppRequest>
 #[derive(Debug)]
 pub struct State {
     running: bool,
-    tx: mpsc::Sender<TilingState>,
+    tx: mpsc::Sender<WaylandEvent>,
     configured_output: String,
     expected_output: Option<WlOutput>,
     output_state: OutputState,
@@ -220,10 +228,13 @@ impl OutputHandler for State {
         let info = self.output_state.info(&output).unwrap();
         if info.name.as_deref() == Some(&self.configured_output) {
             self.expected_output = Some(output);
+            if let Some((_, height)) = info.logical_size.filter(|(_, h)| *h > 0) {
+                let _ = block_on(self.tx.send(WaylandEvent::OutputHeight(height)));
+            }
             if self.have_workspaces
                 && let Some(s) = self.tiling_state()
             {
-                let _ = block_on(self.tx.send(s));
+                let _ = block_on(self.tx.send(WaylandEvent::Tiling(s)));
             }
         }
     }
@@ -257,7 +268,7 @@ impl WorkspaceHandler for State {
     fn done(&mut self) {
         self.have_workspaces = true;
         if let Some(s) = self.tiling_state() {
-            let _ = block_on(self.tx.send(s));
+            let _ = block_on(self.tx.send(WaylandEvent::Tiling(s)));
         }
     }
 }

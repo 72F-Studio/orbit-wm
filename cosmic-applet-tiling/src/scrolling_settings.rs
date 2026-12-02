@@ -33,6 +33,21 @@ pub fn snap_threshold(value: f64) -> f64 {
     ((value * 100.0).round() / 100.0).clamp(0.1, 1.0)
 }
 
+/// Snap a window opacity slider value to whole percent inside the allowed range.
+pub fn snap_opacity(value: f64) -> f64 {
+    let value = if value.is_finite() { value } else { 1.0 };
+    ((value * 100.0).round() / 100.0).clamp(ScrollingConfig::MIN_WINDOW_OPACITY, 1.0)
+}
+
+/// Snap a blur strength slider value to a whole step inside the allowed range.
+pub fn snap_blur_strength(value: f64) -> u8 {
+    let value = if value.is_finite() { value } else { 12.0 };
+    (value.round() as i64).clamp(
+        ScrollingConfig::MIN_BLUR_STRENGTH as i64,
+        ScrollingConfig::MAX_BLUR_STRENGTH as i64,
+    ) as u8
+}
+
 /// "75%" for 0.75.
 pub fn percent(value: f64) -> String {
     format!("{}%", (value * 100.0).round() as i32)
@@ -59,6 +74,16 @@ mod tests {
         assert_eq!(snap_width(f64::NAN), 0.5);
         assert_eq!(snap_threshold(0.05), 0.1);
         assert_eq!(snap_threshold(1.4), 1.0);
+    }
+
+    #[test]
+    fn opacity_and_blur_snap_into_range() {
+        assert_eq!(snap_opacity(0.854), 0.85);
+        assert_eq!(snap_opacity(0.0), ScrollingConfig::MIN_WINDOW_OPACITY);
+        assert_eq!(snap_opacity(f64::NAN), 1.0);
+        assert_eq!(snap_blur_strength(6.4), 6);
+        assert_eq!(snap_blur_strength(99.0), ScrollingConfig::MAX_BLUR_STRENGTH);
+        assert_eq!(snap_blur_strength(-3.0), ScrollingConfig::MIN_BLUR_STRENGTH);
     }
 
     #[test]
