@@ -1321,7 +1321,6 @@ dependencies = [
 [[package]]
 name = "cosmic-comp-config"
 version = "1.0.0"
-source = "git+https://github.com/72F-Studio/orbit-comp?branch=main#c76a6c5f02f49ee620bbed156fbcd0c63c5ee3c2"
 dependencies = [
  "cosmic-config",
  "input 0.10.0",
@@ -4857,6 +4856,42 @@ dependencies = [
  "i18n-embed",
  "i18n-embed-fl",
  "libcosmic",
+ "rust-embed",
+ "serde",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "orbit-applet-glass"
+version = "1.11.0"
+dependencies = [
+ "cosmic-client-toolkit",
+ "cosmic-config",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "libcosmic",
+ "ron 0.12.2",
+ "rust-embed",
+ "serde",
+ "tracing",
+ "tracing-log",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "orbit-settings"
+version = "1.11.0"
+dependencies = [
+ "cosmic-client-toolkit",
+ "cosmic-comp-config 1.0.0",
+ "cosmic-config",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "libcosmic",
+ "orbit-applet-corners",
+ "ron 0.12.2",
  "rust-embed",
  "serde",
  "tracing",
