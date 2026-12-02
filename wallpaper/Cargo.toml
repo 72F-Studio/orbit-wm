@@ -24,6 +24,22 @@ cosmic-protocols = { git = "https://github.com/pop-os/cosmic-protocols" }
 tracing = { workspace = true }
 tracing-subscriber = "0.3.23"
 walkdir = "2.5"
+# Orbit: live wallpapers render with OpenGL ES through EGL.
+glow = "0.16"
+khronos-egl = { version = "6.0", features = ["dynamic"] }
+libloading = "0.8"
+serde = { version = "1", features = ["derive"] }
+wayland-backend = { version = "0.3", features = ["client_system"] }
+wayland-egl = "0.32"
+
+[[bin]]
+name = "cosmic-bg"
+path = "src/main.rs"
+
+# Orbit: command line control for live wallpapers.
+[[bin]]
+name = "orbit-wallpaper"
+path = "src/cli.rs"
 
 [workspace]
 members = ["config"]

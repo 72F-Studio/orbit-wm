@@ -4,6 +4,8 @@ mod colored;
 mod draw;
 mod fade;
 mod img_source;
+// Orbit: live wallpapers.
+mod live;
 mod scaler;
 mod wallpaper;
 
@@ -160,6 +162,8 @@ fn main() -> color_eyre::Result<()> {
         registry_queue_init(&conn).wrap_err("failed to initialize registry queue")?;
 
     let qh = event_queue.handle();
+    // Orbit: live wallpapers need the display for EGL.
+    let connection = conn.clone();
 
     WaylandSource::new(conn, event_queue)
         .insert(event_loop.handle())
@@ -260,6 +264,9 @@ fn main() -> color_eyre::Result<()> {
         wallpapers
     };
 
+    // Orbit: fullscreen windows pause live wallpapers.
+    let toplevels = live::toplevels::Toplevels::bind(&globals, &qh);
+
     let mut bg_state = CosmicBg {
         registry_state: RegistryState::new(&globals),
         output_state: OutputState::new(&globals, &qh),
@@ -280,7 +287,27 @@ fn main() -> color_eyre::Result<()> {
         contexts,
         config,
         active_outputs: Vec::new(),
+        connection,
+        live: live::Live::default(),
+        toplevels,
     };
+
+    // Orbit: follow the live wallpaper settings.
+    match live::config::config() {
+        Ok(live_config) => match ConfigWatchSource::new(&live_config) {
+            Ok(source) => {
+                event_loop
+                    .handle()
+                    .insert_source(source, |(_config, _keys), (), state| {
+                        state.live_reload();
+                    })
+                    .expect("failed to insert live wallpaper watching source into event loop");
+            }
+            Err(why) => tracing::error!(?why, "failed to watch live wallpaper config"),
+        },
+        Err(why) => tracing::error!(?why, "failed to read live wallpaper config"),
+    }
+    bg_state.live_reload();
 
     loop {
         event_loop.dispatch(None, &mut bg_state)?;
@@ -315,6 +342,10 @@ pub struct CosmicBg {
     contexts: Vec<(cosmic_bg_config::Mode, cosmic_bg_config::Context)>,
     config: Config,
     active_outputs: Vec<WlOutput>,
+    // Orbit: live wallpapers.
+    connection: Connection,
+    live: live::Live,
+    toplevels: live::toplevels::Toplevels,
 }
 
 impl CosmicBg {
@@ -421,6 +452,8 @@ impl CosmicBg {
         all_wallpaper.draw();
         _ = all_wallpaper.save_state();
         self.wallpapers.push(all_wallpaper);
+        // Orbit: keep live wallpapers on the new layers.
+        self.live_sync();
     }
 
     /// Show a wallpaper on a layer, fading in above it when the compositor can.
@@ -607,6 +640,10 @@ impl CompositorHandler for CosmicBg {
         surface: &wl_surface::WlSurface,
         time: u32,
     ) {
+        // Orbit: frame callbacks for live wallpapers.
+        if self.live_frame(surface) {
+            return;
+        }
         let Some(wallpaper_index) = self
             .wallpapers
             .iter()
@@ -782,6 +819,8 @@ impl OutputHandler for CosmicBg {
         };
 
         output_wallpaper.layers.remove(layer_position);
+        // Orbit: drop the live surface on that display.
+        self.live_sync();
     }
 }
 
@@ -805,6 +844,8 @@ impl LayerShellHandler for CosmicBg {
                 layer.surface() != dropped && Some(&layer.wl_output) != output.as_ref()
             });
         }
+        // Orbit: drop the live surface on that display.
+        self.live_sync();
     }
 
     fn configure(
@@ -851,6 +892,8 @@ impl LayerShellHandler for CosmicBg {
                 break;
             }
         }
+        // Orbit: size the live surface to the layer.
+        self.live_sync();
     }
 }
 
@@ -899,6 +942,8 @@ impl Dispatch<wp_fractional_scale_v1::WpFractionalScaleV1, Weak<wl_surface::WlSu
                             break;
                         }
                     }
+                    // Orbit: resize the live surface for the new scale.
+                    state.live_sync();
                 }
             }
             _ => unreachable!(),
