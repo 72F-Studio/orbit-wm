@@ -18,10 +18,10 @@ use crate::CosmicBg;
 use config::{LiveConfig, LiveError, LiveSource};
 use khronos_egl as egl;
 use sctk::reexports::calloop::timer::{TimeoutAction, Timer};
+use sctk::reexports::client::Proxy;
 use sctk::reexports::client::protocol::wl_output::WlOutput;
 use sctk::reexports::client::protocol::wl_subsurface::WlSubsurface;
 use sctk::reexports::client::protocol::wl_surface::WlSurface;
-use sctk::reexports::client::Proxy;
 use sctk::reexports::protocols::wp::viewporter::client::wp_viewport::WpViewport;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use wayland_egl::WlEglSurface;
@@ -80,7 +80,8 @@ fn buffer_size(logical: (u32, u32), scale_120: u32, render_scale: f32) -> (i32, 
 impl CosmicBg {
     /// Re-read the live wallpaper settings.
     pub fn live_reload(&mut self) {
-        let config = config::config().map_or_else(|_| LiveConfig::default(), |c| LiveConfig::load(&c));
+        let config =
+            config::config().map_or_else(|_| LiveConfig::default(), |c| LiveConfig::load(&c));
         if config == self.live.config {
             return;
         }
@@ -106,7 +107,11 @@ impl CosmicBg {
             match gl::Gl::new(display) {
                 Ok(gl) => self.live.gl = Some(gl),
                 Err(err) => {
-                    tracing::error!(code = err.code, detail = err.detail, "live wallpaper unavailable");
+                    tracing::error!(
+                        code = err.code,
+                        detail = err.detail,
+                        "live wallpaper unavailable"
+                    );
                     config::report_error(Some(&err));
                     self.live.gl_failed = true;
                 }
@@ -143,7 +148,10 @@ impl CosmicBg {
         // Drop surfaces whose parent is gone.
         let mut kept = Vec::new();
         for surface in std::mem::take(&mut self.live.surfaces) {
-            if layers.iter().any(|(_, parent, ..)| *parent == surface.parent) {
+            if layers
+                .iter()
+                .any(|(_, parent, ..)| *parent == surface.parent)
+            {
                 kept.push(surface);
             } else {
                 self.live_destroy_surface(surface);
@@ -230,7 +238,11 @@ impl CosmicBg {
             code: "ORB-L05".into(),
             detail,
         };
-        let gl = self.live.gl.as_ref().ok_or_else(|| fail("no EGL context".into()))?;
+        let gl = self
+            .live
+            .gl
+            .as_ref()
+            .ok_or_else(|| fail("no EGL context".into()))?;
         let subcompositor = self
             .subcompositor
             .as_ref()
@@ -260,9 +272,12 @@ impl CosmicBg {
         }
         .map_err(|err| fail(format!("eglCreateWindowSurface: {err}")))?;
         // Never block in eglSwapBuffers; frame callbacks pace drawing.
-        let _ = gl
-            .egl
-            .make_current(gl.display, Some(egl_surface), Some(egl_surface), Some(gl.context));
+        let _ = gl.egl.make_current(
+            gl.display,
+            Some(egl_surface),
+            Some(egl_surface),
+            Some(gl.context),
+        );
         let _ = gl.egl.swap_interval(gl.display, 0);
         // The subsurface's position and stacking apply on the parent's next
         // commit.
@@ -284,7 +299,9 @@ impl CosmicBg {
 
     fn live_destroy_surface(&self, surface: LiveSurface) {
         if let Some(gl) = self.live.gl.as_ref() {
-            let _ = gl.egl.make_current(gl.display, None, None, Some(gl.context));
+            let _ = gl
+                .egl
+                .make_current(gl.display, None, None, Some(gl.context));
             let _ = gl.egl.destroy_surface(gl.display, surface.egl_surface);
         }
         drop(surface.egl_window);
@@ -306,7 +323,9 @@ impl CosmicBg {
         if let Some(gl) = self.live.gl.as_ref()
             && let Some(program) = self.live.program.take()
         {
-            let _ = gl.egl.make_current(gl.display, None, None, Some(gl.context));
+            let _ = gl
+                .egl
+                .make_current(gl.display, None, None, Some(gl.context));
             program.delete(&gl.gl);
         }
         self.live.program_source = None;
@@ -409,7 +428,12 @@ impl CosmicBg {
 
     /// A frame callback arrived. `true` if it was for a live surface.
     pub fn live_frame(&mut self, surface: &WlSurface) -> bool {
-        if let Some(live) = self.live.surfaces.iter_mut().find(|s| s.surface == *surface) {
+        if let Some(live) = self
+            .live
+            .surfaces
+            .iter_mut()
+            .find(|s| s.surface == *surface)
+        {
             live.waiting = false;
             true
         } else {

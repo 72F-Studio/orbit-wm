@@ -209,7 +209,7 @@ fn rim_element<R: AsGlowRenderer>(
     let mut cache = user_data.get::<RefCell<RimCache>>().unwrap().borrow_mut();
     cache.calls += 1;
     let now = cache.calls;
-    if now % 256 == 0 {
+    if now.is_multiple_of(256) {
         cache
             .entries
             .retain(|_, (_, _, used)| now.saturating_sub(*used) < RIM_CACHE_TTL);

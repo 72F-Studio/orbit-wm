@@ -677,7 +677,7 @@ where
     WorkspaceRenderElement<R>: RenderElement<R>,
 {
     #[cfg(feature = "debug")]
-    let mut debug_elements = {
+    let debug_elements = {
         let output_geo = output.geometry();
         let shell_guard = shell.read();
         let seats = shell_guard.seats.iter().cloned().collect::<Vec<_>>();

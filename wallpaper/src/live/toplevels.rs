@@ -45,10 +45,14 @@ struct Window {
 impl Toplevels {
     /// Bind the protocols, when the compositor has them (version 2 or later).
     pub fn bind(globals: &GlobalList, qh: &QueueHandle<CosmicBg>) -> Self {
-        let info = globals.bind::<ZcosmicToplevelInfoV1, _, _>(qh, 2..=3, ()).ok();
-        let list = info
-            .as_ref()
-            .and_then(|_| globals.bind::<ExtForeignToplevelListV1, _, _>(qh, 1..=1, ()).ok());
+        let info = globals
+            .bind::<ZcosmicToplevelInfoV1, _, _>(qh, 2..=3, ())
+            .ok();
+        let list = info.as_ref().and_then(|_| {
+            globals
+                .bind::<ExtForeignToplevelListV1, _, _>(qh, 1..=1, ())
+                .ok()
+        });
         Self {
             info,
             _list: list,
@@ -124,7 +128,12 @@ impl Dispatch<ExtForeignToplevelHandleV1, ()> for CosmicBg {
         _: &QueueHandle<Self>,
     ) {
         if matches!(event, ext_foreign_toplevel_handle_v1::Event::Closed) {
-            if let Some(pos) = state.toplevels.windows.iter().position(|w| w.handle == *handle) {
+            if let Some(pos) = state
+                .toplevels
+                .windows
+                .iter()
+                .position(|w| w.handle == *handle)
+            {
                 let window = state.toplevels.windows.remove(pos);
                 window.cosmic.destroy();
                 window.handle.destroy();

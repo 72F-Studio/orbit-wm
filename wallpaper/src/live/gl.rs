@@ -242,7 +242,13 @@ impl Program {
             gl.uniform_1_f32(self.time_delta.as_ref(), u.time_delta);
             gl.uniform_1_f32(self.frame_rate.as_ref(), u.frame_rate);
             gl.uniform_1_i32(self.frame.as_ref(), u.frame);
-            gl.uniform_4_f32(self.date.as_ref(), u.date[0], u.date[1], u.date[2], u.date[3]);
+            gl.uniform_4_f32(
+                self.date.as_ref(),
+                u.date[0],
+                u.date[1],
+                u.date[2],
+                u.date[3],
+            );
             gl.draw_arrays(glow::TRIANGLES, 0, 3);
         }
     }

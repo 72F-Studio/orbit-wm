@@ -36,7 +36,10 @@ struct Failure {
 }
 
 fn fail(failure: Failure) -> ExitCode {
-    eprintln!("{}\n{}\n\nError code: {}\n{}", failure.headline, failure.advice, failure.code, failure.detail);
+    eprintln!(
+        "{}\n{}\n\nError code: {}\n{}",
+        failure.headline, failure.advice, failure.code, failure.detail
+    );
     ExitCode::from(1)
 }
 
@@ -53,14 +56,20 @@ fn shader_dirs() -> Vec<PathBuf> {
         .ok()
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    dirs.extend(data_dirs.split(':').map(|d| Path::new(d).join("orbit-wallpaper/shaders")));
+    dirs.extend(
+        data_dirs
+            .split(':')
+            .map(|d| Path::new(d).join("orbit-wallpaper/shaders")),
+    );
     dirs
 }
 
 fn bundled() -> Vec<(String, PathBuf)> {
     let mut found: Vec<(String, PathBuf)> = Vec::new();
     for dir in shader_dirs() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        let Ok(entries) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
         files.sort();
         for path in files {
@@ -120,11 +129,23 @@ fn main() -> ExitCode {
             }
             println!("Frames per second: {}", live.fps);
             println!("Render scale: {}", live.render_scale);
-            println!("Pause on battery: {}", if live.pause_on_battery { "on" } else { "off" });
-            println!("Pause behind fullscreen windows: {}", if live.pause_when_fullscreen { "on" } else { "off" });
-            let error = config::state()
-                .ok()
-                .and_then(|s| s.get::<Option<LiveError>>(config::LAST_ERROR).ok().flatten());
+            println!(
+                "Pause on battery: {}",
+                if live.pause_on_battery { "on" } else { "off" }
+            );
+            println!(
+                "Pause behind fullscreen windows: {}",
+                if live.pause_when_fullscreen {
+                    "on"
+                } else {
+                    "off"
+                }
+            );
+            let error = config::state().ok().and_then(|s| {
+                s.get::<Option<LiveError>>(config::LAST_ERROR)
+                    .ok()
+                    .flatten()
+            });
             if let Some(error) = error {
                 println!("\nLast problem ({}):\n{}", error.code, error.detail);
             }
@@ -146,7 +167,9 @@ fn main() -> ExitCode {
                 _ => {
                     return fail(Failure {
                         headline: "Shader not found",
-                        advice: format!("There's no file at {value} and no bundled shader with that name. Run orbit-wallpaper list to see the bundled ones."),
+                        advice: format!(
+                            "There's no file at {value} and no bundled shader with that name. Run orbit-wallpaper list to see the bundled ones."
+                        ),
                         code: "ORB-L11",
                         detail: format!("path: {}", path.display()),
                     });
@@ -154,11 +177,17 @@ fn main() -> ExitCode {
             };
             config.set(config::SOURCE, Some(LiveSource::Shader(path)))
         }
-        Some("fps") => match value.and_then(|v| v.parse::<u32>().ok()).filter(|v| (1..=144).contains(v)) {
+        Some("fps") => match value
+            .and_then(|v| v.parse::<u32>().ok())
+            .filter(|v| (1..=144).contains(v))
+        {
             Some(fps) => config.set(config::FPS, fps),
             None => return ExitCode::from(2),
         },
-        Some("scale") => match value.and_then(|v| v.parse::<f32>().ok()).filter(|v| (0.25..=1.0).contains(v)) {
+        Some("scale") => match value
+            .and_then(|v| v.parse::<f32>().ok())
+            .filter(|v| (0.25..=1.0).contains(v))
+        {
             Some(scale) => config.set(config::RENDER_SCALE, scale),
             None => return ExitCode::from(2),
         },
