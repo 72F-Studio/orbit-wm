@@ -92,6 +92,7 @@ use smithay_egui::EguiState;
 
 pub mod animations;
 pub mod cursor;
+pub mod effects;
 pub mod element;
 pub mod scrolling_backdrop;
 pub mod shadow;
@@ -837,6 +838,8 @@ where
         .find(|w| w.handle == current.0)
         .ok_or(OutputNoMode)?;
     let is_active_space = workspace.output == focused_output;
+    // Orbit: game mode decides per output whether glass runs.
+    effects::begin_output(!workspace.fullscreen_surfaces.is_empty());
     let active_hint = if shell.active_hint {
         theme.cosmic().active_hint as u8
     } else {

@@ -194,6 +194,7 @@ pub fn run(hooks: crate::hooks::Hooks) -> Result<(), Box<dyn Error>> {
     if let Err(err) = theme::watch_theme(event_loop.handle()) {
         warn!(?err, "Failed to watch theme");
     }
+    watch_power(&event_loop.handle());
 
     // run the event loop
     event_loop.run(None, &mut state, |state| {
@@ -345,6 +346,40 @@ fn init_wayland_display(
         .with_context(|| "Failed to init the wayland event source.")?;
 
     Ok((handle, socket_name))
+}
+
+/// Orbit: check every few seconds whether the computer runs on battery, for
+/// the battery-aware effects. Reading sysfs is cheap and needs no daemon.
+fn watch_power(handle: &calloop::LoopHandle<'static, State>) {
+    use crate::backend::render::effects;
+    let root = std::path::Path::new("/sys/class/power_supply");
+    if let Some(on_battery) = effects::read_on_battery(root) {
+        effects::set_on_battery(on_battery);
+    }
+    let res = handle.insert_source(
+        Timer::from_duration(effects::POWER_POLL),
+        move |_, _, state| {
+            if let Some(on_battery) = effects::read_on_battery(root)
+                && effects::set_on_battery(on_battery)
+            {
+                info!(on_battery, "Power source changed");
+                let outputs = state
+                    .common
+                    .shell
+                    .read()
+                    .outputs()
+                    .cloned()
+                    .collect::<Vec<_>>();
+                for output in &outputs {
+                    state.backend.schedule_render(output);
+                }
+            }
+            TimeoutAction::ToDuration(effects::POWER_POLL)
+        },
+    );
+    if let Err(err) = res {
+        warn!(?err, "Failed to watch the power source");
+    }
 }
 
 fn refresh(state: &mut State) {
