@@ -94,6 +94,7 @@ pub mod animations;
 pub mod cursor;
 pub mod effects;
 pub mod element;
+pub mod frame_overlay;
 pub mod scrolling_backdrop;
 pub mod shadow;
 pub mod wayland;
@@ -745,13 +746,41 @@ where
         scanout_node,
     )?;
 
+    // Orbit: the frame pacing overlay sits above everything.
+    let mut overlay = Vec::new();
+    if effects::config().frame_overlay
+        && let Some((_, timings)) = _fps
+    {
+        let presented = timings
+            .previous_frames
+            .iter()
+            .rev()
+            .take(frame_overlay::FRAMES + 1)
+            .map(|frame| frame.presentation_presented)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect::<Vec<_>>();
+        let ratios = frame_overlay::ratios(&presented, timings.refresh_interval());
+        let scale = output.current_scale().fractional_scale();
+        overlay.extend(
+            frame_overlay::elements(&ratios, scale)
+                .into_iter()
+                .map(CosmicElement::Overlay),
+        );
+    }
+
     #[cfg(feature = "debug")]
     {
-        debug_elements.extend(workspace_elements);
-        Ok(debug_elements)
+        overlay.extend(debug_elements);
+        overlay.extend(workspace_elements);
+        Ok(overlay)
     }
     #[cfg(not(feature = "debug"))]
-    Ok(workspace_elements)
+    {
+        overlay.extend(workspace_elements);
+        Ok(overlay)
+    }
 }
 
 #[profiling::function]
