@@ -76,6 +76,8 @@ pub struct App {
     pins: CornersConfig,
     welcomed: bool,
     desktop: crate::desktop::FilesDesktop,
+    bt_audio_sink: bool,
+    bt_applying: bool,
     /// Glass groups that are open, like the applet's collapsible sections.
     open_groups: Vec<GlassGroup>,
     /// Set while a slider is held, so our own writes echoing back through the
@@ -134,6 +136,7 @@ pub enum Toggle {
     DesktopIcons,
     DesktopTrash,
     DesktopDrives,
+    BluetoothAudioSink,
 }
 
 #[derive(Clone, Debug)]
@@ -177,6 +180,7 @@ pub enum Message {
     ToggleDetails,
     Report,
     Dismiss,
+    BluetoothApplied(Result<(), String>),
 }
 
 impl App {
@@ -1033,6 +1037,26 @@ impl App {
         settings::view_column(children).into()
     }
 
+    fn bluetooth_view(&self) -> Element<'_, Message> {
+        let item = settings::item::builder(fl!("bt-audio-sink"))
+            .description(if self.bt_applying {
+                fl!("bt-audio-sink-applying")
+            } else {
+                fl!("bt-audio-sink-note")
+            })
+            .toggler(self.bt_audio_sink, |v| {
+                Message::Toggle(Toggle::BluetoothAudioSink, v)
+            });
+
+        settings::view_column(vec![
+            settings::section()
+                .title(fl!("section-bluetooth-audio"))
+                .add(item)
+                .into(),
+        ])
+        .into()
+    }
+
     fn about_view(&self) -> Element<'_, Message> {
         let spacing = theme::active().cosmic().spacing;
         settings::view_column(vec![
@@ -1164,6 +1188,8 @@ impl cosmic::Application for App {
             pins: CornersConfig::default(),
             welcomed: false,
             desktop: Default::default(),
+            bt_audio_sink: crate::bluetooth::is_audio_sink_enabled(),
+            bt_applying: false,
             open_groups: GlassGroup::ALL.to_vec(),
             dragging: false,
             failure: None,
@@ -1357,6 +1383,13 @@ impl cosmic::Application for App {
                             ));
                         }
                         return Task::none();
+                    }
+                    Toggle::BluetoothAudioSink => {
+                        self.bt_audio_sink = on;
+                        self.bt_applying = true;
+                        return cosmic::task::future(async move {
+                            Message::BluetoothApplied(crate::bluetooth::set_audio_sink_enabled(on))
+                        });
                     }
                 }
                 self.save_scrolling();
@@ -1603,6 +1636,14 @@ impl cosmic::Application for App {
                 }
             }
             Message::Dismiss => self.failure = None,
+            Message::BluetoothApplied(res) => {
+                self.bt_applying = false;
+                if let Err(err) = res {
+                    error!(?err, "Failed to update Bluetooth audio sink setting");
+                    self.bt_audio_sink = crate::bluetooth::is_audio_sink_enabled();
+                    self.fail(Failure::new("ORB-P19", err));
+                }
+            }
         }
         Task::none()
     }
@@ -1624,6 +1665,7 @@ impl cosmic::Application for App {
             Page::Corners => self.corners_view(),
             Page::Rules => self.rules_view(),
             Page::Shortcuts => self.shortcuts_view(),
+            Page::Bluetooth => self.bluetooth_view(),
             Page::About => self.about_view(),
         };
         let mut content = column::with_capacity(3).spacing(spacing.space_m);

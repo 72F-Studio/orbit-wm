@@ -7,6 +7,7 @@ page-appearance = Glass and blur
 page-corners = Corners
 page-rules = Window rules
 page-shortcuts = Shortcuts
+page-bluetooth = Bluetooth
 page-about = About
 
 ## Welcome
@@ -261,3 +262,13 @@ p17-why = Saving Orbit Settings' own config failed.
 p18-headline = The desktop didn't change
 p18-description = The desktop setting wasn't saved. Try again, or change it in COSMIC Files under View, Desktop.
 p18-why = Reading or writing COSMIC Files' desktop setting failed.
+
+## Bluetooth
+section-bluetooth-audio = Bluetooth audio
+bt-audio-sink = Receive audio from phones and other devices
+bt-audio-sink-note = Lets a connected phone play media or calls through this PC's speakers. Off by default; Bluetooth headphones and speakers always work.
+bt-audio-sink-applying = Restarting WirePlumber…
+
+p19-headline = Bluetooth audio setting didn't apply
+p19-description = The WirePlumber config couldn't be written or WirePlumber couldn't be restarted. Try again.
+p19-why = Updating the WirePlumber Bluetooth roles drop-in failed.

@@ -13,17 +13,19 @@ pub enum Page {
     Corners,
     Rules,
     Shortcuts,
+    Bluetooth,
     About,
 }
 
 impl Page {
-    pub const ALL: [Page; 7] = [
+    pub const ALL: [Page; 8] = [
         Page::Welcome,
         Page::Scrolling,
         Page::Appearance,
         Page::Corners,
         Page::Rules,
         Page::Shortcuts,
+        Page::Bluetooth,
         Page::About,
     ];
 
@@ -35,6 +37,7 @@ impl Page {
             Page::Corners => fl!("page-corners"),
             Page::Rules => fl!("page-rules"),
             Page::Shortcuts => fl!("page-shortcuts"),
+            Page::Bluetooth => fl!("page-bluetooth"),
             Page::About => fl!("page-about"),
         }
     }
@@ -47,6 +50,7 @@ impl Page {
             Page::Corners => "preferences-desktop-display-symbolic",
             Page::Rules => "view-list-symbolic",
             Page::Shortcuts => "input-keyboard-symbolic",
+            Page::Bluetooth => "bluetooth-symbolic",
             Page::About => "help-about-symbolic",
         }
     }

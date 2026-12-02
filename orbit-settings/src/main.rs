@@ -2,6 +2,7 @@
 
 mod app;
 mod apps;
+mod bluetooth;
 mod desktop;
 mod failure;
 mod localize;
