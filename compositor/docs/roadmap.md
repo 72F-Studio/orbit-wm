@@ -76,7 +76,7 @@ strip), radial launchers.
 
 ## Maintenance
 
-- Merge each COSMIC epoch tag into both folders, then update `COSMIC_EPOCH`
+- Merge each COSMIC epoch tag into all three folders, then update `COSMIC_EPOCH`
   at the root:
 
   ```bash
@@ -84,6 +84,8 @@ strip), radial launchers.
   git merge -Xsubtree=compositor FETCH_HEAD
   git fetch --no-tags https://github.com/pop-os/cosmic-applets.git refs/tags/epoch-X.Y.Z
   git merge -Xsubtree=applets FETCH_HEAD
+  git fetch --no-tags https://github.com/pop-os/cosmic-bg.git refs/tags/epoch-X.Y.Z
+  git merge -Xsubtree=wallpaper FETCH_HEAD
   ```
 
   Keep Orbit code in its own files

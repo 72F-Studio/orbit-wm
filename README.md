@@ -23,6 +23,7 @@ Everything else in COSMIC still works, including window stacks (Super+S), which 
 - The scrolling layout: column widths, centering, focus that follows a touchpad swipe, an overview of the whole strip, a position bar, and per-app width rules. The full list is in [docs/roadmap.md](compositor/docs/roadmap.md).
 - Corner radius controls for windows, the panel, the dock and the theme.
 - Transparent windows, blur behind them, and a liquid glass effect.
+- Live wallpapers: shaders playing behind your windows, which look best through transparent ones. They pause on battery and behind fullscreen apps.
 - **Orbit Settings**, one window for all of it.
 
 It's built on Smithay and libcosmic, the same pieces COSMIC uses, so it looks and behaves like the rest of the desktop.
@@ -39,12 +40,23 @@ cd orbit-wm
 
 Then log out and choose **Orbit** on the login screen. `./uninstall.sh` takes it all out. [compositor/docs/session.md](compositor/docs/session.md) covers the options, logs and error codes.
 
+### Just the wallpapers, or just the corners
+
+You don't need the whole of Orbit. The live wallpapers and the Corners applet also work in normal COSMIC:
+
+```bash
+./install.sh --only wallpaper,corners
+```
+
+`./install.sh --list` shows every part.
+
 ## Layout of this repository
 
 | Folder | What it is |
 |---|---|
 | `compositor/` | The cosmic-comp fork with the scrolling layout and visual effects |
 | `applets/` | The cosmic-applets fork: Window Layout applet, Corners, Liquid Glass and Orbit Settings |
+| `wallpaper/` | The cosmic-bg fork with live wallpapers |
 
 Both keep their upstream history so they can follow each COSMIC release. `COSMIC_EPOCH` says which release Orbit is based on.
 
@@ -60,6 +72,6 @@ I'd like to see this in COSMIC itself. If any of it is useful as a reference for
 
 ## Licence
 
-GPL-3.0-only, inherited from cosmic-comp and cosmic-applets. See [NOTICE.md](NOTICE.md).
+The compositor and applets are GPL-3.0-only, inherited from cosmic-comp and cosmic-applets. The wallpaper service is MPL-2.0, like cosmic-bg. See [NOTICE.md](NOTICE.md).
 
 Problems go to [GitHub issues](https://github.com/72F-Studio/orbit-wm/issues).

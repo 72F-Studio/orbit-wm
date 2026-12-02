@@ -1,3 +1,8 @@
+> **Orbit Wallpaper** is a fork of cosmic-bg that adds live wallpapers:
+> shaders playing on top of your COSMIC wallpaper. It works with or without
+> the rest of Orbit. See [NOTICE.md](NOTICE.md) and the
+> [live wallpaper docs](../compositor/docs/session.md#live-wallpapers).
+
 # cosmic-bg
 
 COSMIC session service which applies backgrounds to displays. Supports the following features:

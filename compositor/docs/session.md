@@ -51,6 +51,60 @@ Useful options: `--build-only` (no login screen entry and no password),
 `--debug` (faster to build), `--no-build` (install what's already built), and
 `--no-applet`. Run `compositor/session/install.sh --help` for the full list.
 
+### Installing only some parts
+
+`--only` installs the parts you name and leaves the rest as they are.
+`./install.sh --list` shows them:
+
+| Part | What it is | Needs Orbit |
+|---|---|---|
+| `session` | The Orbit compositor and its login screen entry | |
+| `layout` | Window Layout panel applet with the Scrolling button | Yes |
+| `glass` | Liquid Glass panel applet | Yes |
+| `settings` | Orbit Settings | Yes |
+| `corners` | Corners panel applet for the dock, panel and theme | No |
+| `wallpaper` | Live wallpapers | No |
+
+Without the `session` part, and with no Orbit installed, the standalone
+parts go into `~/.local/bin` and `~/.local/share` for normal COSMIC
+sessions:
+
+```bash
+./install.sh --only wallpaper,corners
+```
+
+COSMIC starts its wallpaper service by name, so the live wallpaper service
+only takes over when `~/.local/bin` comes before `/usr/bin` in the session's
+PATH. The installer checks and warns (`ORB-W04`) when it doesn't.
+`./uninstall.sh --only wallpaper` removes one part again.
+
+### Live wallpapers
+
+The wallpaper part replaces COSMIC's wallpaper service with a copy that can
+play a shader on top of your wallpaper. The static wallpaper is still set in
+COSMIC Settings and shows underneath, while a shader starts and when it's
+off.
+
+```bash
+orbit-wallpaper list            # the bundled shaders
+orbit-wallpaper shader drift    # play one, by name or by file path
+orbit-wallpaper off             # static wallpaper only
+orbit-wallpaper status          # current settings and the last problem
+```
+
+Most shaders from Shadertoy paste in unchanged: save the code as a `.glsl`
+file and pass its path. Shaders that read textures (`iChannel0` to `3`)
+see black for now.
+
+| Setting | Command | Default |
+|---|---|---|
+| Frames per second | `orbit-wallpaper fps 30` | 30 |
+| Share of the display's pixels drawn | `orbit-wallpaper scale 0.5` | 0.5 |
+| Pause on battery | `orbit-wallpaper battery on` | On |
+| Pause behind a fullscreen window | `orbit-wallpaper fullscreen on` | On |
+
+It also stops drawing on a display the compositor isn't showing.
+
 ## Using it
 
 On your first Orbit login, tiled workspaces scroll. Turn tiling on for a
@@ -193,8 +247,12 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-I10 | The installer was run as root                                 |
 | ORB-I11 | `--destdir` isn't an absolute path                            |
 | ORB-I12 | No longer used (the applets' `Cargo.lock` backup, before the two repos were merged) |
+| ORB-I13 | The wallpaper service failed to build                         |
+| ORB-I14 | `--only` named a part that doesn't exist                      |
 | ORB-W01 | Orbit and the installed COSMIC are different versions          |
 | ORB-W02 | The `applets/` folder wasn't found; COSMIC's applet is used |
+| ORB-W03 | Orbit-only parts were installed without Orbit's compositor     |
+| ORB-W04 | COSMIC finds `/usr/bin` before `~/.local/bin`, so it keeps its own wallpaper service |
 | ORB-S01 | Orbit's compositor isn't installed; normal COSMIC was started  |
 | ORB-S02 | COSMIC's session launcher is missing                          |
 | ORB-S03 | `orbit-session` was run inside a running desktop               |
@@ -202,6 +260,15 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-U02 | Removing Orbit's files failed                                 |
 | ORB-U03 | The uninstaller was run as root                               |
 | ORB-U04 | The uninstaller was run inside an Orbit session               |
+| ORB-U05 | `--only` named a part that doesn't exist                      |
+| ORB-L01 | Live wallpaper: `libEGL.so.1` couldn't be loaded              |
+| ORB-L02 | Live wallpaper: EGL couldn't give an OpenGL ES 3 context      |
+| ORB-L03 | Live wallpaper: the shader file couldn't be read              |
+| ORB-L04 | Live wallpaper: the shader didn't compile; the detail has the compiler's message |
+| ORB-L05 | Live wallpaper: the display's drawing surface couldn't be made |
+| ORB-L10 | `orbit-wallpaper`: its settings couldn't be opened            |
+| ORB-L11 | `orbit-wallpaper`: no shader file or bundled shader by that name |
+| ORB-L12 | `orbit-wallpaper`: a setting wasn't saved                     |
 | ORB-C01 | Corners applet: a bar's settings store couldn't be opened |
 | ORB-C02 | Corners applet: a bar's corner radius couldn't be read     |
 | ORB-C03 | Corners applet: writing a bar's corner radius failed       |

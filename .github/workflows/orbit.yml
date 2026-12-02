@@ -66,6 +66,26 @@ jobs:
             - name: Tests
               run: cargo +stable test --locked -p cosmic-applet-tiling -p orbit-applet-corners -p orbit-applet-glass -p orbit-settings
 
+    wallpaper:
+        if: github.event_name != 'schedule'
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: wallpaper
+        steps:
+            - uses: actions/checkout@v6
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/cache@v5
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      wallpaper/target
+                  key: ${{ runner.os }}-orbit-wallpaper-${{ hashFiles('wallpaper/Cargo.lock') }}
+            - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libegl1-mesa-dev pkg-config
+            - name: Tests
+              run: cargo +stable test --locked
+
     upstream-merge:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest
@@ -79,7 +99,7 @@ jobs:
                   git config user.email "ci@invalid"
                   base=$(tr -d '[:space:]' < COSMIC_EPOCH)
                   failed=0
-                  for pair in compositor:cosmic-comp applets:cosmic-applets; do
+                  for pair in compositor:cosmic-comp applets:cosmic-applets wallpaper:cosmic-bg; do
                       dir=${pair%%:*} repo=${pair#*:}
                       latest=$(git ls-remote --tags --refs "https://github.com/pop-os/$repo.git" 'epoch-*' \
                           | sed 's#.*refs/tags/##' | sort -V | tail -n 1)

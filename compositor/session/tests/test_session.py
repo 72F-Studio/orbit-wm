@@ -46,6 +46,22 @@ class SessionScripts(unittest.TestCase):
         for name in ("-symbolic", ".Scrolling"):
             (data / f"icons/scalable/apps/com.system76.CosmicAppletTiling{name}.svg").write_text("<svg/>")
 
+        wallpaper = self.tmp / "dev dir" / "wallpaper"
+        (wallpaper / "Cargo.toml").parent.mkdir(parents=True)
+        (wallpaper / "Cargo.toml").write_text("[package]\n")
+        write_exe(wallpaper / "target/debug/cosmic-bg", "#!/bin/sh\n")
+        write_exe(wallpaper / "target/debug/orbit-wallpaper", "#!/bin/sh\n")
+        (wallpaper / "data/shaders").mkdir(parents=True)
+        (wallpaper / "data/shaders/drift.glsl").write_text("void mainImage(out vec4 c, in vec2 p) {}\n")
+        corners = applets / "orbit-applet-corners"
+        (corners / "data/icons/scalable/apps").mkdir(parents=True)
+        (corners / "Cargo.toml").write_text("[package]\n")
+        (corners / "data/com.studio72f.OrbitCorners.desktop").write_text(
+            "[Desktop Entry]\nName=Corners\nCategories=COSMIC;\n"
+        )
+        (corners / "data/icons/scalable/apps/com.studio72f.OrbitCorners-symbolic.svg").write_text("<svg/>")
+        write_exe(applets / "target/debug/orbit-applet-corners", "#!/bin/sh\n")
+
         self.home = self.tmp / "home" / "testuser"
         self.home.mkdir(parents=True)
         self.stage = self.tmp / "stage"
@@ -66,6 +82,9 @@ class SessionScripts(unittest.TestCase):
             "USER": "testuser",
             "PATH": f"{self.stubs}:/usr/bin:/bin",
             "LANG": "C.UTF-8",
+            # Never touch the real desktop's wallpaper service.
+            "ORBIT_RESTART_WALLPAPER": "0",
+            "ORBIT_SESSION_PATH": f"{self.home}/.local/bin:/usr/bin",
         }
         env.update(extra)
         return env
@@ -112,6 +131,61 @@ class SessionScripts(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.prefix / "bin/stale").exists())
         self.assertFalse((self.home / ".local/share/orbit/prefix.new").exists())
+
+    def test_list_names_every_part(self):
+        result = self.run_script("install.sh", "--list")
+        self.assertEqual(result.returncode, 0)
+        for part in ("session", "layout", "glass", "settings", "corners", "wallpaper"):
+            self.assertIn(part, result.stdout)
+
+    def test_unknown_part_fails_with_a_specific_code(self):
+        result = self.install("--only", "wallpaper,confetti")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ORB-I14", result.stdout + result.stderr)
+
+    def test_standalone_parts_install_without_orbit(self):
+        result = self.install("--only", "wallpaper,corners")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        local_bin = self.home / ".local/bin"
+        for name in ("cosmic-bg", "orbit-wallpaper", "orbit-applet-corners"):
+            self.assertTrue((local_bin / name).exists(), name)
+        share = self.home / ".local/share"
+        self.assertTrue((share / "orbit-wallpaper/shaders/drift.glsl").exists())
+        desktop = (share / "applications/com.studio72f.OrbitCorners.desktop").read_text()
+        self.assertNotIn("Categories=COSMIC;", desktop)
+        # No compositor, no login screen entry, no Orbit-only warning.
+        self.assertFalse((self.prefix / "bin/cosmic-comp").exists())
+        self.assertFalse((self.stage / "usr/share/wayland-sessions/orbit.desktop").exists())
+        self.assertNotIn("ORB-W03", result.stdout + result.stderr)
+        self.assertNotIn("ORB-W04", result.stdout + result.stderr)
+
+        removed = self.run_script("uninstall.sh", "--only", "wallpaper")
+        self.assertEqual(removed.returncode, 0, removed.stdout + removed.stderr)
+        self.assertFalse((local_bin / "cosmic-bg").exists())
+        self.assertTrue((local_bin / "orbit-applet-corners").exists())
+
+        everything = self.run_script("uninstall.sh", "--destdir", str(self.stage))
+        self.assertEqual(everything.returncode, 0, everything.stdout + everything.stderr)
+        self.assertFalse((local_bin / "orbit-applet-corners").exists())
+        self.assertFalse((share / "applications/com.studio72f.OrbitCorners.desktop").exists())
+
+    def test_standalone_wallpaper_warns_when_cosmic_wont_find_it(self):
+        result = self.install("--only", "wallpaper", ORBIT_SESSION_PATH="/usr/bin:/bin")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ORB-W04", result.stdout + result.stderr)
+
+    def test_only_keeps_the_other_installed_parts(self):
+        self.assertEqual(self.install().returncode, 0)
+        result = self.install("--only", "wallpaper")
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue((self.prefix / "bin/cosmic-comp").exists())
+        self.assertTrue((self.prefix / "bin/cosmic-applet-tiling").exists())
+        self.assertTrue((self.prefix / "bin/cosmic-bg").exists())
+        self.assertFalse((self.home / ".local/bin/cosmic-bg").exists())
+
+    def test_orbit_parts_without_orbit_warn(self):
+        result = self.install("--only", "settings")
+        self.assertIn("ORB-W03", result.stdout + result.stderr)
 
     def test_build_only_skips_the_login_screen(self):
         result = self.run_script("install.sh", "--no-build", "--debug", "--build-only")
