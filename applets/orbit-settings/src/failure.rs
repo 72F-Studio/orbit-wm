@@ -35,6 +35,10 @@ impl Failure {
             "ORB-P15" => (fl!("p15-headline"), fl!("p15-description"), fl!("p15-why")),
             "ORB-P16" => (fl!("p16-headline"), fl!("p16-description"), fl!("p16-why")),
             "ORB-P18" => (fl!("p18-headline"), fl!("p18-description"), fl!("p18-why")),
+            "ORB-P20" => (fl!("p20-headline"), fl!("p20-description"), fl!("p20-why")),
+            "ORB-P21" => (fl!("p21-headline"), fl!("p21-description"), fl!("p21-why")),
+            "ORB-P22" => (fl!("p22-headline"), fl!("p22-description"), fl!("p22-why")),
+            "ORB-P23" => (fl!("p23-headline"), fl!("p23-description"), fl!("p23-why")),
             "ORB-P19" => (fl!("p19-headline"), fl!("p19-description"), fl!("p19-why")),
             _ => (fl!("p17-headline"), fl!("p17-description"), fl!("p17-why")),
         }
@@ -100,7 +104,8 @@ mod tests {
         crate::localize::localize();
         let codes = [
             "ORB-P01", "ORB-P02", "ORB-P03", "ORB-P10", "ORB-P11", "ORB-P12", "ORB-P13", "ORB-P14",
-            "ORB-P15", "ORB-P16", "ORB-P17", "ORB-P18", "ORB-P19",
+            "ORB-P15", "ORB-P16", "ORB-P17", "ORB-P18", "ORB-P20", "ORB-P21", "ORB-P22", "ORB-P23",
+            "ORB-P19",
         ];
         let whys: Vec<_> = codes
             .iter()

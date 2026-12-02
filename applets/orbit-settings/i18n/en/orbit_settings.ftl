@@ -272,3 +272,22 @@ bt-audio-sink-applying = Restarting WirePlumber…
 p19-headline = Bluetooth audio setting didn't apply
 p19-description = The WirePlumber config couldn't be written or WirePlumber couldn't be restarted. Try again.
 p19-why = Updating the WirePlumber Bluetooth roles drop-in failed.
+
+p20-headline = There's no setting by that name
+p20-description = Check the spelling. orbit-settings list shows every setting and its path.
+p20-why = The path doesn't match any of Orbit's settings.
+
+p21-headline = That value doesn't fit the setting
+p21-description = Nothing was changed. orbit-settings get shows the current value and its kind.
+p21-why = The value is the wrong kind for this setting, such as text where it expects on or off.
+
+p22-headline = Those settings couldn't be imported
+p22-description = Nothing was changed. Use a file made by Export, or by orbit-settings export.
+p22-why = The file couldn't be read, or it isn't an Orbit settings file.
+
+p23-headline = The settings file wasn't saved
+p23-description = Pick another folder, or check there's space left.
+p23-why = Writing the export file failed.
+
+## Command line
+cli-imported = Imported: { $keys }
