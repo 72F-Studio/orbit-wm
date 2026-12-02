@@ -7,6 +7,7 @@ use crate::{
     },
     shell::{
         CosmicSurface, Direction, FocusResult, MoveResult, OverviewMode, ResizeMode, Trigger,
+        closing::{ClosingWindow, is_closed},
         element::{
             CosmicMapped, CosmicMappedRenderElement, CosmicStack, CosmicWindow,
             resize_indicator::ResizeIndicator,
@@ -73,7 +74,10 @@ use smithay::{
 };
 use std::{
     collections::{HashMap, VecDeque},
-    sync::{Arc, Weak},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
 use tracing::trace;
@@ -442,6 +446,10 @@ pub struct TilingLayout {
     backdrop_id: Id,
     swapping_stack_surface_id: Id,
     last_overview_hover: Option<(Option<Instant>, TargetZone)>,
+    /// Orbit: windows playing their close animation.
+    closing: Vec<ClosingWindow>,
+    /// Orbit: a close animation just ended; one more frame clears it.
+    closing_ended: Arc<AtomicBool>,
     pub theme: cosmic::Theme,
     pub appearance: AppearanceConfig,
 }
@@ -678,6 +686,8 @@ impl TilingLayout {
             scrolling_live_resize: None,
             backdrop_id: Id::new(),
             swapping_stack_surface_id: Id::new(),
+            closing: Vec::new(),
+            closing_ended: Arc::default(),
             last_overview_hover: None,
             theme,
             appearance,
@@ -3288,10 +3298,33 @@ impl TilingLayout {
 
     pub fn animations_going(&self) -> bool {
         self.queue.animation_start.is_some()
+            || !self.closing.is_empty()
+            || self.closing_ended.swap(false, Ordering::SeqCst)
+    }
+
+    /// Orbit: draw `window` until its close animation ends.
+    pub fn push_closing(&mut self, window: ClosingWindow) {
+        self.closing.push(window);
+    }
+
+    /// Orbit: the opacity `mapped` is drawn at when it sits at `geometry`.
+    pub fn window_alpha(&self, mapped: &CosmicMapped, geometry: &Rectangle<i32, Local>) -> f32 {
+        if self.tiling_engine != TilingEngine::Scrolling {
+            return 1.0;
+        }
+        let zone = layer_map_for_output(&self.output)
+            .non_exclusive_zone()
+            .as_local();
+        scrolling_alpha(mapped, geometry, &zone)
     }
 
     pub fn update_animation_state(&mut self) -> HashMap<ClientId, Client> {
         let mut clients = HashMap::new();
+        let closing = self.closing.len();
+        self.closing.retain(|window| !window.finished());
+        if self.closing.len() != closing {
+            self.closing_ended.store(true, Ordering::SeqCst);
+        }
         self.queue.update_retired_blocker(&mut clients);
         self.update_scrolling_live_resize_state();
         let mut ready_trees = 0;
@@ -5209,6 +5242,13 @@ impl TilingLayout {
             None
         };
 
+        // Orbit: closed windows, on top so the strip closes in behind them.
+        for window in self.closing.iter().rev() {
+            if let Some(elem) = window.render(renderer, output_scale, 1.0) {
+                push(elem);
+            }
+        }
+
         // all gone windows and fade them out
         let old_geometries = if let Some(reference_tree) = reference_tree.as_ref() {
             let geometries = if let Some(transition) = draw_groups {
@@ -6296,6 +6336,8 @@ fn render_old_tree(
                 },
             )
             .filter(|(mapped, _, _, _)| !mapped.is_maximized(false))
+            // Orbit: closed windows are drawn from their picture instead.
+            .filter(|(mapped, _, _, _)| !is_closed(mapped))
             .filter(|(mapped, _, _, _)| {
                 if let Some(root) = target_tree.root_node_id() {
                     is_swap_mode

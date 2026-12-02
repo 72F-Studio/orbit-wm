@@ -351,6 +351,9 @@ impl XdgShellHandler for State {
     }
 
     fn toplevel_destroyed(&mut self, surface: ToplevelSurface) {
+        // Orbit: while the window still has its contents.
+        crate::shell::closing::capture(self, surface.wl_surface());
+
         for (popup, _) in smithay::desktop::PopupManager::popups_for_surface(surface.wl_surface()) {
             if let smithay::desktop::PopupKind::Xdg(ref xdg_popup) = popup {
                 xdg_popup.send_popup_done();
@@ -398,6 +401,7 @@ impl XdgShellHandler for State {
             let output = shell
                 .visible_output_for_surface(surface.wl_surface())
                 .cloned();
+            shell.start_closing(surface.wl_surface());
             let _ = shell.unmap_surface(
                 surface.wl_surface(),
                 &seat,

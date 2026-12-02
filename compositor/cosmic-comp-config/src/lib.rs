@@ -619,12 +619,12 @@ impl Default for BatteryEffects {
     }
 }
 
-/// Orbit: how windows appear and disappear.
+/// Orbit: how windows appear, or disappear.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 pub enum WindowAnimation {
     Off,
     Fade,
-    /// Fade with a slight grow on open and shrink on close.
+    /// Fade with a slight grow on open or shrink on close.
     #[default]
     Pop,
 }
@@ -635,7 +635,10 @@ pub enum WindowAnimation {
 pub struct EffectsConfig {
     /// Speed of strip and window animations. 2.0 is twice as fast.
     pub animation_speed: f64,
+    /// How a window appears when it opens.
     pub window_animation: WindowAnimation,
+    /// How a window disappears when it closes.
+    pub close_animation: WindowAnimation,
     pub fullscreen: FullscreenEffects,
     pub on_battery: BatteryEffects,
     /// Draw frame times in a corner of every output.
@@ -647,6 +650,7 @@ impl Default for EffectsConfig {
         Self {
             animation_speed: 1.0,
             window_animation: WindowAnimation::Pop,
+            close_animation: WindowAnimation::Pop,
             fullscreen: FullscreenEffects::default(),
             on_battery: BatteryEffects::default(),
             frame_overlay: false,
@@ -1104,6 +1108,7 @@ mod tests {
         assert!(clamped.on_battery.enabled && clamped.on_battery.glass);
         assert!(clamped.on_battery.backdrop_blur);
         assert_eq!(clamped.window_animation, WindowAnimation::Pop);
+        assert_eq!(clamped.close_animation, WindowAnimation::Pop);
         let nan = EffectsConfig {
             animation_speed: f64::NAN,
             ..Default::default()

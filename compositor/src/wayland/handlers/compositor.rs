@@ -235,6 +235,24 @@ impl CompositorHandler for State {
             }
         });
 
+        // Orbit: some apps detach their buffer before destroying the window.
+        // Take the picture for the close animation while it's still there.
+        add_pre_commit_hook::<Self, _>(surface, |state, _dh, surface| {
+            let detaches = with_states(surface, |states| {
+                matches!(
+                    states
+                        .cached_state
+                        .get::<SurfaceAttributes>()
+                        .pending()
+                        .buffer,
+                    Some(BufferAssignment::Removed)
+                )
+            });
+            if detaches {
+                crate::shell::closing::capture(state, surface);
+            }
+        });
+
         add_post_commit_hook::<Self, _>(surface, |state, _dh, surface| {
             let now = state.common.clock.now();
             with_states(surface, |states| {
@@ -258,6 +276,14 @@ impl CompositorHandler for State {
                 data.last_commit = Some(now);
             });
         });
+    }
+
+    fn destroyed(&mut self, surface: &WlSurface) {
+        // Orbit: an app that quits or crashes can lose its surface before its
+        // window. The contents are only dropped after this.
+        if crate::shell::closing::has_buffer(surface) {
+            crate::shell::closing::capture(self, surface);
+        }
     }
 
     fn commit(&mut self, surface: &WlSurface) {
