@@ -105,15 +105,15 @@ pub fn spawn_workspaces(tx: mpsc::Sender<WaylandEvent>) -> SyncSender<AppRequest
                                 .iter()
                                 .filter_map(|handle| state.workspace_state.workspace_info(handle))
                                 .find(|w| w.state.contains(ext_workspace_handle_v1::State::Active))
-                        }) && let Some(cosmic_handle) = &w.cosmic_handle
-                        {
-                            cosmic_handle.set_tiling_state(autotile);
-                            state
-                                .workspace_state
-                                .workspace_manager()
-                                .get()
-                                .unwrap()
-                                .commit();
+                        }) {
+                            if let Some(cosmic_handle) = &w.cosmic_handle {
+                                cosmic_handle.set_tiling_state(autotile);
+                                if let Ok(workspace_manager) =
+                                    state.workspace_state.workspace_manager().get()
+                                {
+                                    workspace_manager.commit();
+                                }
+                            }
                         }
                     }
                     Event::Msg(AppRequest::DefaultBehavior(tiling)) => {
@@ -130,12 +130,11 @@ pub fn spawn_workspaces(tx: mpsc::Sender<WaylandEvent>) -> SyncSender<AppRequest
                                 cosmic_handle.set_tiling_state(tiling);
                             }
                         }
-                        state
-                            .workspace_state
-                            .workspace_manager()
-                            .get()
-                            .unwrap()
-                            .commit();
+                        if let Ok(workspace_manager) =
+                            state.workspace_state.workspace_manager().get()
+                        {
+                            workspace_manager.commit();
+                        }
                     }
                     Event::Closed => {
                         state.running = false;
