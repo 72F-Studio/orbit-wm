@@ -704,7 +704,11 @@ impl State {
                     ptr.frame(self);
 
                     // Orbit: a hot corner opens the strip overview.
-                    if hot_corner::entered(output_geometry, position) {
+                    if hot_corner::entered(output_geometry, position)
+                        && crate::backend::render::effects::hot_corner_allowed(fullscreen_focused(
+                            &seat,
+                        ))
+                    {
                         crate::backend::render::scrolling_backdrop::toggle_strip_overview();
                         self.backend.schedule_render(&output);
                     }
@@ -1254,6 +1258,9 @@ impl State {
                     if event.fingers() >= 3 && !workspace_overview_is_open(&active_output) {
                         let mut gesture_state = GestureState::new(event.fingers());
                         if event.fingers() == 3
+                            && crate::backend::render::effects::gestures_allowed(
+                                fullscreen_focused(&seat),
+                            )
                             && let Some(workspace) = self
                                 .common
                                 .shell
@@ -3562,4 +3569,12 @@ pub fn update_output_image_copy_cursor_position(
             session.set_cursor_pos(Some(cursor_geometry.geometry.loc));
         }
     }
+}
+
+/// Orbit: whether a fullscreen window has `seat`'s keyboard focus, for game
+/// mode.
+fn fullscreen_focused(seat: &Seat<State>) -> bool {
+    seat.get_keyboard()
+        .and_then(|keyboard| keyboard.current_focus())
+        .is_some_and(|focus| matches!(focus, KeyboardFocusTarget::Fullscreen(_)))
 }

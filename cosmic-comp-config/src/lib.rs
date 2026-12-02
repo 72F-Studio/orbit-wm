@@ -570,6 +570,108 @@ impl Default for LiquidGlassConfig {
     }
 }
 
+/// Orbit: what turns off while a window is fullscreen on an output, so games
+/// and video get the GPU and aren't interrupted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct FullscreenEffects {
+    pub enabled: bool,
+    /// Liquid glass falls back to plain blur on that output.
+    pub glass: bool,
+    /// The hot corner does nothing while the fullscreen window has focus.
+    pub hot_corner: bool,
+    /// Three-finger strip swipes and swipe-up overview are ignored.
+    pub gestures: bool,
+}
+
+impl Default for FullscreenEffects {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            glass: true,
+            hot_corner: true,
+            gestures: false,
+        }
+    }
+}
+
+/// Orbit: what turns down while the computer runs on battery.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct BatteryEffects {
+    pub enabled: bool,
+    /// Liquid glass falls back to plain blur.
+    pub glass: bool,
+    /// The blurred desktop behind scrolling workspaces is turned off.
+    pub backdrop_blur: bool,
+    /// Strip animations run quicker.
+    pub animations: bool,
+}
+
+impl Default for BatteryEffects {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            glass: true,
+            backdrop_blur: false,
+            animations: false,
+        }
+    }
+}
+
+/// Orbit: how windows appear and disappear.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
+pub enum WindowAnimation {
+    Off,
+    Fade,
+    /// Fade with a slight grow on open and shrink on close.
+    #[default]
+    Pop,
+}
+
+/// Orbit: effects, motion and performance. A key of its own (`effects`).
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct EffectsConfig {
+    /// Speed of strip and window animations. 2.0 is twice as fast.
+    pub animation_speed: f64,
+    pub window_animation: WindowAnimation,
+    pub fullscreen: FullscreenEffects,
+    pub on_battery: BatteryEffects,
+    /// Draw frame times in a corner of every output.
+    pub frame_overlay: bool,
+}
+
+impl Default for EffectsConfig {
+    fn default() -> Self {
+        Self {
+            animation_speed: 1.0,
+            window_animation: WindowAnimation::Pop,
+            fullscreen: FullscreenEffects::default(),
+            on_battery: BatteryEffects::default(),
+            frame_overlay: false,
+        }
+    }
+}
+
+impl EffectsConfig {
+    pub const ANIMATION_SPEED_RANGE: (f64, f64) = (0.5, 2.0);
+    /// How much quicker animations get on battery when that's on.
+    pub const BATTERY_ANIMATION_SPEEDUP: f64 = 1.6;
+
+    pub fn clamped(&self) -> Self {
+        let (min, max) = Self::ANIMATION_SPEED_RANGE;
+        Self {
+            animation_speed: if self.animation_speed.is_finite() {
+                self.animation_speed.clamp(min, max)
+            } else {
+                1.0
+            },
+            ..self.clone()
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, CosmicConfigEntry)]
 #[version = 1]
 pub struct CosmicCompConfig {
@@ -590,6 +692,8 @@ pub struct CosmicCompConfig {
     /// Orbit: liquid glass on blurred surfaces. A key of its own, so tools
     /// that rewrite `scrolling` can't switch it off.
     pub liquid_glass: LiquidGlassConfig,
+    /// Orbit: game mode, battery, motion and the frame overlay.
+    pub effects: EffectsConfig,
     /// Determines the behavior of the autotile variable
     /// If set to Global, autotile applies to all windows in all workspaces
     /// If set to PerWorkspace, autotile only applies to new windows, and new workspaces
@@ -647,6 +751,7 @@ impl Default for CosmicCompConfig {
             tiling_engine: Default::default(),
             scrolling: Default::default(),
             liquid_glass: Default::default(),
+            effects: Default::default(),
             autotile_behavior: Default::default(),
             active_hint: true,
             focus_follows_cursor: false,
@@ -988,6 +1093,22 @@ mod tests {
         assert_eq!(clamped.bezel, LiquidGlassConfig::default().bezel);
         assert_eq!(clamped.blur, LiquidGlassConfig::MAX_BLUR);
         assert!(!LiquidGlassConfig::default().enabled);
+    }
+
+    #[test]
+    fn effects_read_partial_ron_and_clamp() {
+        let config: EffectsConfig =
+            ron::from_str("(animation_speed: 9.0, on_battery: (backdrop_blur: true))").unwrap();
+        let clamped = config.clamped();
+        assert_eq!(clamped.animation_speed, 2.0);
+        assert!(clamped.on_battery.enabled && clamped.on_battery.glass);
+        assert!(clamped.on_battery.backdrop_blur);
+        assert_eq!(clamped.window_animation, WindowAnimation::Pop);
+        let nan = EffectsConfig {
+            animation_speed: f64::NAN,
+            ..Default::default()
+        };
+        assert_eq!(nan.clamped().animation_speed, 1.0);
     }
 
     #[test]

@@ -264,6 +264,7 @@ impl Config {
         crate::backend::render::wayland::blur_effect::set_liquid_glass(
             &cosmic_comp_config.liquid_glass,
         );
+        crate::backend::render::effects::set_config(&cosmic_comp_config.effects);
 
         // `cursor_hide_timeout` was replaced by the grouped `cursor_hide` key.
         // Seed the new key once so configs hand-edited before the rename keep
@@ -1052,6 +1053,23 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                 if new != state.common.config.cosmic_conf.scrolling {
                     apply_scrolling_config(&new);
                     state.common.config.cosmic_conf.scrolling = new;
+                    let outputs = state
+                        .common
+                        .shell
+                        .read()
+                        .outputs()
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    for output in &outputs {
+                        state.backend.schedule_render(output);
+                    }
+                }
+            }
+            "effects" => {
+                let new = get_config::<cosmic_comp_config::EffectsConfig>(&config, "effects");
+                if new != state.common.config.cosmic_conf.effects {
+                    crate::backend::render::effects::set_config(&new);
+                    state.common.config.cosmic_conf.effects = new;
                     let outputs = state
                         .common
                         .shell
