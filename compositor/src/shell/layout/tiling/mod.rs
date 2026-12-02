@@ -1260,7 +1260,8 @@ impl TilingLayout {
 
                 TilingLayout::unmap_internal(&mut this_tree, &desc.node);
                 let blocker = this.update_positions_for(&mut this_tree, this_gaps);
-                this.queue.push_tree(this_tree, animation_duration(), blocker);
+                this.queue
+                    .push_tree(this_tree, animation_duration(), blocker);
 
                 let blocker = other.update_positions_for(&mut other_tree, other_gaps);
                 other
@@ -1699,7 +1700,8 @@ impl TilingLayout {
 
         let this_gaps = this.gaps();
         let blocker = this.update_positions_for(&mut this_tree, this_gaps);
-        this.queue.push_tree(this_tree, animation_duration(), blocker);
+        this.queue
+            .push_tree(this_tree, animation_duration(), blocker);
 
         let has_other_tree = other_tree.is_some();
         if let Some(mut other_tree) = other_tree {
@@ -3720,7 +3722,8 @@ impl TilingLayout {
                 if self.tiling_engine == TilingEngine::Scrolling {
                     self.queue.push_direct_tree(new_tree, blocker);
                 } else {
-                    self.queue.push_tree(new_tree, animation_duration(), blocker);
+                    self.queue
+                        .push_tree(new_tree, animation_duration(), blocker);
                 }
             }
         }
@@ -7080,7 +7083,8 @@ fn render_new_tree(
                     old_geo != new_geo,
                 )
             } else {
-                (new_geo, percentage, false)
+                // Orbit: a window that wasn't in the old tree is opening.
+                appear(new_geo, percentage)
             };
 
             if let Data::Mapped { mapped, .. } = data
@@ -7090,6 +7094,35 @@ fn render_new_tree(
             }
             processor(node_id, data, geo, original_geo, alpha, animating)
         });
+}
+
+/// Orbit: the smallest a window starts at when it pops open.
+const POP_START_SCALE: f64 = 0.92;
+
+/// Orbit: geometry, alpha and whether it's animating for a window that is
+/// `percentage` through opening, by the `effects.window_animation` setting.
+fn appear<C>(geo: Rectangle<i32, C>, percentage: f32) -> (Rectangle<i32, C>, f32, bool) {
+    use cosmic_comp_config::WindowAnimation;
+    match crate::backend::render::effects::config().window_animation {
+        WindowAnimation::Off => (geo, 1.0, false),
+        WindowAnimation::Fade => (geo, percentage, false),
+        WindowAnimation::Pop => {
+            let t = percentage.clamp(0.0, 1.0) as f64;
+            // Ease out, so the grow slows into place.
+            let eased = 1.0 - (1.0 - t).powi(3);
+            let scale = POP_START_SCALE + (1.0 - POP_START_SCALE) * eased;
+            if scale >= 0.999 {
+                return (geo, percentage, false);
+            }
+            let w = (geo.size.w as f64 * scale).round() as i32;
+            let h = (geo.size.h as f64 * scale).round() as i32;
+            let loc = (
+                geo.loc.x + (geo.size.w - w) / 2,
+                geo.loc.y + (geo.size.h - h) / 2,
+            );
+            (Rectangle::new(loc.into(), (w, h).into()), percentage, true)
+        }
+    }
 }
 
 fn scale_to_center<C>(
@@ -7124,6 +7157,17 @@ fn scale_to_center<C>(
 mod tests {
     use super::*;
     use smithay::output::{Mode, PhysicalProperties, Subpixel};
+
+    #[test]
+    fn opening_windows_pop_from_their_centre() {
+        let geo: Rectangle<i32, Local> = Rectangle::new((100, 100).into(), (1000, 500).into());
+        let (start, alpha, animating) = appear(geo, 0.0);
+        assert!(animating && alpha == 0.0);
+        assert_eq!(start.size.w, 920);
+        assert_eq!(start.loc.x + start.size.w / 2, geo.loc.x + geo.size.w / 2);
+        let (end, alpha, animating) = appear(geo, 1.0);
+        assert_eq!((end, alpha, animating), (geo, 1.0, false));
+    }
 
     fn test_output() -> Output {
         Output::new(
