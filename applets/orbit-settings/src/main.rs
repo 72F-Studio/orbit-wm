@@ -12,6 +12,7 @@ mod pages;
 mod presets;
 mod profile;
 mod session;
+mod wallpaper;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 

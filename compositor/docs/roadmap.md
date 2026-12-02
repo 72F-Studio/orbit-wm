@@ -56,6 +56,7 @@ M medium, L large.
 - Orbit Settings: Motion and performance page, starting points, Undo,
   search, panel and menu opacity, export and import, a moving picture of
   the strip on the welcome page.
+- Live wallpapers: shaders and videos, with a page in Orbit Settings.
 - `orbit-settings list|get|set|reset|export|import` from a terminal.
 
 ## Next

@@ -1,12 +1,13 @@
 [package]
 name = "orbit-settings"
-version = "1.11.0"
+version = "1.12.0"
 edition = "2024"
 license = "GPL-3.0-only"
 description = "Orbit: every Orbit setting in one window, with a first-run welcome"
 
 [dependencies]
-libcosmic.workspace = true
+# xdg-portal: the file picker for live wallpapers.
+libcosmic = { workspace = true, features = ["xdg-portal"] }
 cctk.workspace = true
 cosmic-config.workspace = true
 # The compositor's own config types, so every key is read and written the way

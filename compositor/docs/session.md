@@ -34,7 +34,7 @@ Then run the installer:
 compositor/session/install.sh
 ```
 
-This builds both projects (the first release build takes a while), copies
+This builds all three projects (the first release build takes a while), copies
 them into `~/.local/share/orbit/prefix`, and asks for your administrator
 password to add two files:
 
@@ -84,6 +84,9 @@ The wallpaper part replaces COSMIC's wallpaper service with a copy that can
 play a shader or a video on top of your wallpaper. The static wallpaper is
 still set in COSMIC Settings and shows underneath, while a live one starts and
 when it's off.
+
+In Orbit, pick one on the **Live wallpaper** page of Orbit Settings. In normal
+COSMIC, or from a terminal, use `orbit-wallpaper`:
 
 ```bash
 orbit-wallpaper list            # the bundled shaders
@@ -309,6 +312,7 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-L11 | `orbit-wallpaper`: no shader file or bundled shader by that name |
 | ORB-L12 | `orbit-wallpaper`: a setting wasn't saved                     |
 | ORB-L13 | `orbit-wallpaper`: there's no video file at that path         |
+| ORB-L14 | `orbit-wallpaper`: a number or on/off value is missing or out of range |
 | ORB-C01 | Corners applet: a bar's settings store couldn't be opened |
 | ORB-C02 | Corners applet: a bar's corner radius couldn't be read     |
 | ORB-C03 | Corners applet: writing a bar's corner radius failed       |
@@ -333,6 +337,10 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-P22 | Orbit Settings: an import file couldn't be read or isn't Orbit's |
 | ORB-P23 | Orbit Settings: writing an export file failed              |
 | ORB-P24 | Orbit Settings: panel and menu opacity couldn't be changed |
+| ORB-P25 | Orbit Settings: the live wallpaper's settings couldn't be opened |
+| ORB-P26 | Orbit Settings: saving a live wallpaper setting failed      |
+| ORB-P27 | Orbit Settings: the file picker didn't open                 |
+| ORB-P28 | Orbit Settings: the wallpaper part isn't installed          |
 
 Codes are stable: a code always keeps its meaning, and a removed code is
 never reused.

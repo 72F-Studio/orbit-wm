@@ -40,6 +40,18 @@ impl Failure {
             "ORB-P22" => (fl!("p22-headline"), fl!("p22-description"), fl!("p22-why")),
             "ORB-P23" => (fl!("p23-headline"), fl!("p23-description"), fl!("p23-why")),
             "ORB-P24" => (fl!("p24-headline"), fl!("p24-description"), fl!("p24-why")),
+            "ORB-P25" => (fl!("p25-headline"), fl!("p25-description"), fl!("p25-why")),
+            "ORB-P26" => (fl!("p26-headline"), fl!("p26-description"), fl!("p26-why")),
+            "ORB-P27" => (fl!("p27-headline"), fl!("p27-description"), fl!("p27-why")),
+            "ORB-P28" => (fl!("p28-headline"), fl!("p28-description"), fl!("p28-why")),
+            "ORB-L01" => (fl!("l01-headline"), fl!("l01-description"), fl!("l01-why")),
+            "ORB-L02" => (fl!("l02-headline"), fl!("l02-description"), fl!("l02-why")),
+            "ORB-L03" => (fl!("l03-headline"), fl!("l03-description"), fl!("l03-why")),
+            "ORB-L04" => (fl!("l04-headline"), fl!("l04-description"), fl!("l04-why")),
+            "ORB-L05" => (fl!("l05-headline"), fl!("l05-description"), fl!("l05-why")),
+            "ORB-L06" => (fl!("l06-headline"), fl!("l06-description"), fl!("l06-why")),
+            "ORB-L07" => (fl!("l07-headline"), fl!("l07-description"), fl!("l07-why")),
+            "ORB-L08" => (fl!("l08-headline"), fl!("l08-description"), fl!("l08-why")),
             "ORB-P19" => (fl!("p19-headline"), fl!("p19-description"), fl!("p19-why")),
             _ => (fl!("p17-headline"), fl!("p17-description"), fl!("p17-why")),
         }
@@ -106,7 +118,8 @@ mod tests {
         let codes = [
             "ORB-P01", "ORB-P02", "ORB-P03", "ORB-P10", "ORB-P11", "ORB-P12", "ORB-P13", "ORB-P14",
             "ORB-P15", "ORB-P16", "ORB-P17", "ORB-P18", "ORB-P20", "ORB-P21", "ORB-P22", "ORB-P23",
-            "ORB-P19", "ORB-P24",
+            "ORB-P19", "ORB-P24", "ORB-P25", "ORB-P26", "ORB-P27", "ORB-P28", "ORB-L01", "ORB-L02",
+            "ORB-L03", "ORB-L04", "ORB-L05", "ORB-L06", "ORB-L07", "ORB-L08",
         ];
         let whys: Vec<_> = codes
             .iter()

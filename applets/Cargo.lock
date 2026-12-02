@@ -258,6 +258,7 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.3",
  "serde",
+ "serde_repr",
  "tokio",
  "wayland-backend",
  "wayland-client",
@@ -4884,7 +4885,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-applet-corners"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "cosmic-config",
  "i18n-embed",
@@ -4899,7 +4900,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-applet-glass"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "cosmic-client-toolkit",
  "cosmic-config",
@@ -4916,7 +4917,7 @@ dependencies = [
 
 [[package]]
 name = "orbit-settings"
-version = "1.11.0"
+version = "1.12.0"
 dependencies = [
  "cosmic-client-toolkit",
  "cosmic-comp-config 1.0.0",

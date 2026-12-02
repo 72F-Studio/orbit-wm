@@ -47,7 +47,7 @@ Orbit parts (they need Orbit's compositor):
 
 Standalone parts (they also work in normal COSMIC):
   corners    Corners panel applet: corner radius for the dock, panel and theme
-  wallpaper  Live wallpapers: shaders playing behind your windows
+  wallpaper  Live wallpapers: shaders and videos playing behind your windows
 EOF
 }
 
@@ -395,7 +395,7 @@ if [ "$WALLPAPER" = true ]; then
     # Restart the running wallpaper service so the new one takes over.
     if [ "${ORBIT_RESTART_WALLPAPER:-1}" = 1 ] && pgrep -u "$(id -u)" -x cosmic-bg >/dev/null 2>&1; then
         pkill -u "$(id -u)" -x cosmic-bg || true
-        orbit_note "Restarted the wallpaper service. Pick a shader with: orbit-wallpaper list"
+        orbit_note "Restarted the wallpaper service. Pick one in Orbit Settings, or run: orbit-wallpaper list"
     fi
 fi
 

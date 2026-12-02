@@ -5,10 +5,13 @@
 #[path = "live/config.rs"]
 #[allow(dead_code)]
 mod config;
+#[path = "live/shaders.rs"]
+mod shaders;
 
 use config::{LiveConfig, LiveError, LiveSource};
 use cosmic_config::{ConfigGet, ConfigSet};
-use std::path::{Path, PathBuf};
+use shaders::bundled;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 const USAGE: &str = "Usage: orbit-wallpaper <command>
@@ -27,6 +30,16 @@ Commands:
 The static wallpaper is still set in COSMIC Settings, and shows under the
 live one.";
 
+/// A number or on/off value that's missing or out of range.
+fn bad_value(command: &str, wants: &str, value: Option<&str>) -> ExitCode {
+    fail(Failure {
+        headline: "That value doesn't fit",
+        advice: format!("{command} takes {wants}. Nothing was changed."),
+        code: "ORB-L14",
+        detail: format!("{command}: {}", value.unwrap_or("no value given")),
+    })
+}
+
 /// A failure in the shape Orbit uses everywhere: headline, what to try, then
 /// the code and detail.
 struct Failure {
@@ -42,47 +55,6 @@ fn fail(failure: Failure) -> ExitCode {
         failure.headline, failure.advice, failure.code, failure.detail
     );
     ExitCode::from(1)
-}
-
-fn shader_dirs() -> Vec<PathBuf> {
-    let mut dirs = Vec::new();
-    let data_home = std::env::var_os("XDG_DATA_HOME")
-        .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")));
-    if let Some(home) = data_home {
-        dirs.push(home.join("orbit-wallpaper/shaders"));
-    }
-    let data_dirs = std::env::var("XDG_DATA_DIRS")
-        .ok()
-        .filter(|v| !v.is_empty())
-        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
-    dirs.extend(
-        data_dirs
-            .split(':')
-            .map(|d| Path::new(d).join("orbit-wallpaper/shaders")),
-    );
-    dirs
-}
-
-fn bundled() -> Vec<(String, PathBuf)> {
-    let mut found: Vec<(String, PathBuf)> = Vec::new();
-    for dir in shader_dirs() {
-        let Ok(entries) = std::fs::read_dir(&dir) else {
-            continue;
-        };
-        let mut files: Vec<_> = entries.flatten().map(|e| e.path()).collect();
-        files.sort();
-        for path in files {
-            if path.extension().is_some_and(|e| e == "glsl" || e == "frag")
-                && let Some(name) = path.file_stem().map(|s| s.to_string_lossy().into_owned())
-                && !found.iter().any(|(n, _)| *n == name)
-            {
-                found.push((name, path));
-            }
-        }
-    }
-    found
 }
 
 fn on_off(value: Option<&str>) -> Option<bool> {
@@ -206,22 +178,22 @@ fn main() -> ExitCode {
             .filter(|v| (1..=144).contains(v))
         {
             Some(fps) => config.set(config::FPS, fps),
-            None => return ExitCode::from(2),
+            None => return bad_value("fps", "a whole number from 1 to 144", value),
         },
         Some("scale") => match value
             .and_then(|v| v.parse::<f32>().ok())
             .filter(|v| (0.25..=1.0).contains(v))
         {
             Some(scale) => config.set(config::RENDER_SCALE, scale),
-            None => return ExitCode::from(2),
+            None => return bad_value("scale", "a number from 0.25 to 1", value),
         },
         Some("battery") => match on_off(value) {
             Some(on) => config.set(config::PAUSE_ON_BATTERY, on),
-            None => return ExitCode::from(2),
+            None => return bad_value("battery", "on or off", value),
         },
         Some("fullscreen") => match on_off(value) {
             Some(on) => config.set(config::PAUSE_WHEN_FULLSCREEN, on),
-            None => return ExitCode::from(2),
+            None => return bad_value("fullscreen", "on or off", value),
         },
         Some(_) | None => {
             eprintln!("{USAGE}");

@@ -8,6 +8,7 @@ use crate::{
     pages::{self, GlassGroup, Knob, Page},
     presets::Preset,
     profile,
+    wallpaper::{self, Wallpaper, config as live},
 };
 use cosmic::{
     Core, Element, Task, app,
@@ -124,6 +125,7 @@ pub struct App {
     glass_prefs: GlassPrefs,
     /// Panel opacity slider position while held.
     panel_opacity: f64,
+    wallpaper: Wallpaper,
     /// A short confirmation, such as where Export saved.
     notice: Option<String>,
     /// When the welcome picture started moving.
@@ -179,6 +181,8 @@ pub enum Toggle {
     BatteryAnimations,
     FrameOverlay,
     OwnPanelOpacity,
+    WallpaperBattery,
+    WallpaperFullscreen,
 }
 
 #[derive(Clone, Debug)]
@@ -234,6 +238,15 @@ pub enum Message {
     PanelOpacityReleased,
     Export,
     Import,
+    /// Read the live wallpaper's settings and last problem again.
+    WallpaperPoll,
+    WallpaperSource(usize),
+    /// Ask for a file: a video, or a shader.
+    WallpaperChoose(bool),
+    WallpaperChosen(Result<Option<live::LiveSource>, String>),
+    WallpaperFps(f64),
+    WallpaperScale(f64),
+    WallpaperReleased,
     /// A frame of the welcome picture.
     Tick(std::time::Instant),
 }
@@ -1174,6 +1187,122 @@ impl App {
         section
     }
 
+    /// A live wallpaper problem, shown only on its own page.
+    fn wallpaper_failure(&self) -> Option<Failure> {
+        if self.page() != Page::Wallpaper {
+            return None;
+        }
+        if !wallpaper::installed() {
+            return Some(Failure::new("ORB-P28", "no orbit-wallpaper command"));
+        }
+        self.wallpaper.failure.clone()
+    }
+
+    fn wallpaper_view(&self) -> Element<'_, Message> {
+        let spacing = theme::active().cosmic().spacing;
+        let w = &self.wallpaper;
+        let mut children: Vec<Element<'_, Message>> = Vec::new();
+        // One card at a time: a failure to save already shows above.
+        if self.failure.is_none()
+            && let Some(f) = self.wallpaper_failure()
+        {
+            children.push(
+                container(self.failure_view(&f, false))
+                    .padding(spacing.space_s)
+                    .width(Length::Fill)
+                    .class(theme::Container::Card)
+                    .into(),
+            );
+        }
+        if !wallpaper::installed() || w.writer.is_none() {
+            return settings::view_column(children).into();
+        }
+        children.push(text::body(fl!("wallpaper-intro")).into());
+        children.push(
+            settings::section()
+                .add(settings::item(
+                    fl!("wallpaper-playing"),
+                    dropdown(&w.names, Some(w.selected()), Message::WallpaperSource),
+                ))
+                .into(),
+        );
+        children.push(
+            settings::section()
+                .title(fl!("section-own-file"))
+                .add(
+                    settings::item::builder(fl!("wallpaper-video"))
+                        .description(fl!("wallpaper-video-note"))
+                        .control(
+                            button::standard(fl!("wallpaper-choose"))
+                                .on_press(Message::WallpaperChoose(true)),
+                        ),
+                )
+                .add(
+                    settings::item::builder(fl!("wallpaper-shader"))
+                        .description(fl!("wallpaper-shader-note"))
+                        .control(
+                            button::standard(fl!("wallpaper-choose"))
+                                .on_press(Message::WallpaperChoose(false)),
+                        ),
+                )
+                .into(),
+        );
+        // Videos keep their own rate and use every pixel.
+        if !matches!(w.live.source, Some(live::LiveSource::Video(_))) {
+            children.push(
+                settings::section()
+                    .title(fl!("section-wallpaper-shaders"))
+                    .add(Self::slider_item(
+                        fl!("wallpaper-fps"),
+                        None,
+                        w.live.fps.to_string(),
+                        (1.0, 144.0),
+                        f64::from(w.live.fps),
+                        1.0,
+                        Message::WallpaperFps,
+                        Message::WallpaperReleased,
+                    ))
+                    .add(Self::slider_item(
+                        fl!("wallpaper-scale"),
+                        Some(fl!("wallpaper-scale-note")),
+                        percent(f64::from(w.live.render_scale)),
+                        (0.25, 1.0),
+                        f64::from(w.live.render_scale),
+                        0.05,
+                        Message::WallpaperScale,
+                        Message::WallpaperReleased,
+                    ))
+                    .into(),
+            );
+        }
+        children.push(
+            settings::section()
+                .title(fl!("section-wallpaper-pause"))
+                .add(
+                    settings::item::builder(fl!("wallpaper-battery"))
+                        .toggler(w.live.pause_on_battery, |v| {
+                            Message::Toggle(Toggle::WallpaperBattery, v)
+                        }),
+                )
+                .add(
+                    settings::item::builder(fl!("wallpaper-fullscreen"))
+                        .toggler(w.live.pause_when_fullscreen, |v| {
+                            Message::Toggle(Toggle::WallpaperFullscreen, v)
+                        }),
+                )
+                .into(),
+        );
+        settings::view_column(children).into()
+    }
+
+    /// Save one live wallpaper setting, then show what's really stored.
+    fn save_wallpaper<T: serde::Serialize>(&mut self, key: &str, value: T) {
+        if let Err(f) = self.wallpaper.save(key, value) {
+            self.fail(f);
+        }
+        self.wallpaper.refresh();
+    }
+
     fn corner_row(&self, target: Target) -> Element<'_, Message> {
         let (title, note) = match target {
             Target::Dock => (fl!("corner-dock"), None),
@@ -1594,6 +1723,7 @@ impl cosmic::Application for App {
             search: String::new(),
             glass_prefs: GlassPrefs::default(),
             panel_opacity: 0.5,
+            wallpaper: Wallpaper::closed(),
             notice: None,
             demo_start: std::time::Instant::now(),
             demo_now: std::time::Instant::now(),
@@ -1629,6 +1759,12 @@ impl cosmic::Application for App {
                         "ORB-P18",
                         format!("{}: {err}", crate::desktop::FILES_ID),
                     ));
+                }
+            }
+            match Wallpaper::open() {
+                Ok(w) => app.wallpaper = w,
+                Err(err) => {
+                    failure.get_or_insert(err);
                 }
             }
             app.failure = failure;
@@ -1698,6 +1834,14 @@ impl cosmic::Application for App {
         // The open-app list is only needed while the add form is open.
         if self.adding.is_some() {
             subs.push(open_apps().map(Message::Apps));
+        }
+        // The service writes its last problem to a file, and orbit-wallpaper
+        // can change the settings too. Only watched while the page is open.
+        if self.page() == Page::Wallpaper {
+            subs.push(
+                cosmic::iced::time::every(std::time::Duration::from_secs(1))
+                    .map(|_| Message::WallpaperPoll),
+            );
         }
         // The welcome picture only moves while it's on screen.
         if self.page() == Page::Welcome && self.search.trim().is_empty() && !self.demo_still() {
@@ -1790,6 +1934,14 @@ impl App {
                         if self.glass_prefs.opacity.is_some() {
                             self.sync_panel_opacity();
                         }
+                        return Task::none();
+                    }
+                    Toggle::WallpaperBattery => {
+                        self.save_wallpaper(live::PAUSE_ON_BATTERY, on);
+                        return Task::none();
+                    }
+                    Toggle::WallpaperFullscreen => {
+                        self.save_wallpaper(live::PAUSE_WHEN_FULLSCREEN, on);
                         return Task::none();
                     }
                     Toggle::RubberBand => s.rubber_band = on,
@@ -2104,6 +2256,7 @@ impl App {
                     .gate
                     .clone()
                     .or_else(|| self.failure.clone())
+                    .or_else(|| self.wallpaper_failure())
                     .unwrap_or_else(|| Failure::new("ORB-P00", "report requested by the user"));
                 if let Err(err) = std::process::Command::new("xdg-open")
                     .arg(failure.report_url())
@@ -2176,6 +2329,41 @@ impl App {
                     self.sync_panel_opacity();
                 }
             }
+            Message::WallpaperPoll => {
+                if !self.dragging {
+                    self.wallpaper.refresh();
+                }
+            }
+            Message::WallpaperSource(i) => {
+                let source = self.wallpaper.source_at(i);
+                self.save_wallpaper(live::SOURCE, source);
+            }
+            Message::WallpaperChoose(video) => {
+                return cosmic::task::future(async move {
+                    Message::WallpaperChosen(wallpaper::choose(video).await)
+                });
+            }
+            Message::WallpaperChosen(Ok(None)) => {}
+            Message::WallpaperChosen(Ok(source)) => self.save_wallpaper(live::SOURCE, source),
+            Message::WallpaperChosen(Err(detail)) => {
+                error!(detail, "The file picker failed");
+                self.fail(Failure::new("ORB-P27", detail));
+            }
+            Message::WallpaperFps(v) => {
+                self.dragging = true;
+                self.wallpaper.live.fps = v.round().clamp(1.0, 144.0) as u32;
+            }
+            Message::WallpaperScale(v) => {
+                self.dragging = true;
+                // Tidy numbers in the file: 0.55, not 0.5500000119.
+                self.wallpaper.live.render_scale = ((v * 100.0).round() / 100.0) as f32;
+            }
+            Message::WallpaperReleased => {
+                self.dragging = false;
+                let (fps, scale) = (self.wallpaper.live.fps, self.wallpaper.live.render_scale);
+                self.save_wallpaper(live::FPS, fps);
+                self.save_wallpaper(live::RENDER_SCALE, scale);
+            }
             Message::Export => {
                 self.notice = None;
                 let Some(path) = Self::profile_path() else {
@@ -2237,6 +2425,7 @@ impl App {
             Page::Welcome => self.welcome_view(),
             Page::Scrolling => self.scrolling_view(),
             Page::Appearance => self.appearance_view(),
+            Page::Wallpaper => self.wallpaper_view(),
             Page::Effects => self.effects_view(),
             Page::Corners => self.corners_view(),
             Page::Rules => self.rules_view(),

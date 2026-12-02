@@ -86,6 +86,40 @@ jobs:
             - name: Tests
               run: cargo +stable test --locked
 
+    clean-install:
+        # What someone new does: an Arch system with only the packages the
+        # docs list, a fresh checkout, and the installer.
+        if: github.event_name != 'schedule'
+        runs-on: ubuntu-latest
+        container: archlinux:base-devel
+        steps:
+            - run: pacman -Syu --noconfirm --needed git python
+            - uses: actions/checkout@v6
+            - name: Install the packages the docs list
+              run: |
+                  packages=$(sed -n 's/^ *sudo pacman -S --needed //p' compositor/docs/session.md | head -n 1)
+                  test -n "$packages"
+                  pacman -S --noconfirm --needed $packages
+            - name: Install Orbit as a normal user
+              run: |
+                  useradd -m orbit
+                  chown -R orbit: .
+                  su orbit -c './install.sh --build-only'
+                  su orbit -c 'ls ~/.local/share/orbit/prefix/bin'
+                  for program in cosmic-comp cosmic-bg orbit-wallpaper orbit-settings \
+                      orbit-applet-corners orbit-applet-glass cosmic-applet-tiling; do
+                      test -x "/home/orbit/.local/share/orbit/prefix/bin/$program"
+                  done
+                  su orbit -c '~/.local/share/orbit/prefix/bin/orbit-wallpaper list' | grep drift
+                  su orbit -c './uninstall.sh'
+                  test ! -e /home/orbit/.local/share/orbit/prefix
+            - name: Install only the standalone parts
+              run: |
+                  su orbit -c './install.sh --no-build --only wallpaper,corners'
+                  test -x /home/orbit/.local/bin/cosmic-bg
+                  test -x /home/orbit/.local/bin/orbit-applet-corners
+                  test ! -e /home/orbit/.local/share/orbit/prefix
+
     upstream-merge:
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         runs-on: ubuntu-latest

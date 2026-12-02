@@ -10,6 +10,7 @@ pub enum Page {
     Welcome,
     Scrolling,
     Appearance,
+    Wallpaper,
     Effects,
     Corners,
     Rules,
@@ -19,10 +20,11 @@ pub enum Page {
 }
 
 impl Page {
-    pub const ALL: [Page; 9] = [
+    pub const ALL: [Page; 10] = [
         Page::Welcome,
         Page::Scrolling,
         Page::Appearance,
+        Page::Wallpaper,
         Page::Effects,
         Page::Corners,
         Page::Rules,
@@ -36,6 +38,7 @@ impl Page {
             Page::Welcome => fl!("page-welcome"),
             Page::Scrolling => fl!("page-scrolling"),
             Page::Appearance => fl!("page-appearance"),
+            Page::Wallpaper => fl!("page-wallpaper"),
             Page::Effects => fl!("page-effects"),
             Page::Corners => fl!("page-corners"),
             Page::Rules => fl!("page-rules"),
@@ -50,6 +53,7 @@ impl Page {
             Page::Welcome => "starred-symbolic",
             Page::Scrolling => "view-column-symbolic",
             Page::Appearance => "weather-fog-symbolic",
+            Page::Wallpaper => "preferences-desktop-wallpaper-symbolic",
             Page::Effects => "preferences-power-and-battery-symbolic",
             Page::Corners => "preferences-desktop-display-symbolic",
             Page::Rules => "view-list-symbolic",
@@ -62,7 +66,7 @@ impl Page {
 
 /// Every setting's name and the page it's on, for search.
 pub fn search_index() -> Vec<(String, Page)> {
-    let entries: [(&[String], Page); 6] = [
+    let entries: [(&[String], Page); 7] = [
         (
             &[
                 fl!("tiling-engine"),
@@ -117,6 +121,18 @@ pub fn search_index() -> Vec<(String, Page)> {
                 fl!("grain"),
             ],
             Page::Appearance,
+        ),
+        (
+            &[
+                fl!("page-wallpaper"),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-video")),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-shader")),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-fps")),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-scale")),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-battery")),
+                format!("{}: {}", fl!("page-wallpaper"), fl!("wallpaper-fullscreen")),
+            ],
+            Page::Wallpaper,
         ),
         (
             &[

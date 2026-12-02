@@ -1,6 +1,6 @@
 # Notice
 
-Orbit is a modified version of two System76 projects. It is not a System76
+Orbit is a modified version of three System76 projects. It is not a System76
 project and is not supported by the COSMIC developers.
 
 | Folder | Upstream | Details |

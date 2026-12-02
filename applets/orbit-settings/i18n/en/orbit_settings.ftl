@@ -359,3 +359,72 @@ cli-imported = Imported: { $keys }
 p24-headline = Panel opacity didn't change
 p24-description = Your theme kept its old opacity. Try again, or close COSMIC Settings first if it's open.
 p24-why = Reading or writing the theme's opacity, or the Glass applet's settings, failed.
+
+## Wallpaper
+page-wallpaper = Live wallpaper
+wallpaper-intro = Plays on top of the wallpaper you set in COSMIC Settings. Make windows see-through under Glass and blur to see more of it.
+wallpaper-playing = Playing
+wallpaper-none = Nothing, wallpaper only
+section-own-file = Your own file
+wallpaper-video = Video
+wallpaper-video-note = Loops without sound and keeps its own frame rate. Needs mpv installed.
+wallpaper-shader = Shader
+wallpaper-shader-note = A .glsl or .frag file. Most code from Shadertoy works once it's saved as a file.
+wallpaper-choose = Choose…
+wallpaper-filter-video = Videos
+wallpaper-filter-shader = Shaders
+section-wallpaper-shaders = Shader quality
+wallpaper-fps = Frames per second
+wallpaper-scale = Detail
+wallpaper-scale-note = How many of the display's pixels are drawn. Lower is lighter on the graphics card.
+section-wallpaper-pause = When to pause
+wallpaper-battery = On battery
+wallpaper-fullscreen = Behind a fullscreen window
+
+p25-headline = Live wallpaper settings couldn't be opened
+p25-description = The rest of Orbit Settings still works. Check that ~/.config/cosmic belongs to you, then open Orbit Settings again.
+p25-why = The live wallpaper's settings folder couldn't be opened or made.
+
+p26-headline = The wallpaper didn't change
+p26-description = The setting wasn't saved. Check there's space left on the disk, then try again.
+p26-why = Writing the live wallpaper's settings failed.
+
+p27-headline = The file picker didn't open
+p27-description = You can still set a file from a terminal, with orbit-wallpaper video or orbit-wallpaper shader and its path.
+p27-why = The desktop's file picker service didn't answer, or it returned something that isn't a file on this computer.
+
+p28-headline = Live wallpapers aren't installed
+p28-description = In the orbit-wm folder, run ./install.sh --only wallpaper, then open Orbit Settings again.
+p28-why = Orbit was installed without its wallpaper part, so COSMIC's own wallpaper service is running.
+
+l01-headline = Live wallpapers can't draw on this computer
+l01-description = Your normal wallpaper stays. Install your graphics driver's EGL library (mesa on most systems), then pick the wallpaper again.
+l01-why = The EGL library, libEGL.so.1, couldn't be loaded.
+
+l02-headline = Your graphics driver can't play live wallpapers
+l02-description = Your normal wallpaper stays. Updating the graphics driver may fix it.
+l02-why = The driver couldn't give an OpenGL ES 3 context.
+
+l03-headline = The shader file couldn't be read
+l03-description = It may have been moved, renamed or deleted. Pick it again, or pick another one.
+l03-why = Opening the shader file failed.
+
+l04-headline = That shader doesn't work
+l04-description = Your normal wallpaper stays. Pick another shader, or fix the line named in the details.
+l04-why = The graphics driver refused the shader's code.
+
+l05-headline = The wallpaper couldn't be drawn on a display
+l05-description = Pick the wallpaper again. If it keeps happening, log out and in.
+l05-why = Making the drawing surface for a display failed.
+
+l06-headline = Videos need mpv
+l06-description = Install mpv (on Arch-based systems: sudo pacman -S mpv), then pick the video again.
+l06-why = mpv's library, libmpv.so.2, couldn't be loaded.
+
+l07-headline = The video player didn't start
+l07-description = Pick the video again. If it keeps happening, update mpv.
+l07-why = mpv refused a step while starting up.
+
+l08-headline = That video can't be played
+l08-description = Your normal wallpaper stays. Try another file, or check that this one opens in mpv.
+l08-why = mpv opened the player but not the file.
