@@ -2,7 +2,9 @@
 
 Orbit is COSMIC with a scrolling layout. Windows open side by side on a strip that runs past the edge of the screen, and you scroll along it. Nothing gets squeezed.
 
-It is a fork of [cosmic-comp](https://github.com/pop-os/cosmic-comp), COSMIC's compositor, plus a few panel applets and a settings app. It is not a System76 project.
+It is a fork of [cosmic-comp](https://github.com/pop-os/cosmic-comp), COSMIC's compositor, plus a few panel applets, a settings app and a live wallpaper service. It is not a System76 project.
+
+![Three windows on Orbit's strip, the left one running off the edge, with a live wallpaper showing through them](compositor/docs/images/strip.webp)
 
 ## Why it exists
 
@@ -38,6 +40,8 @@ cd orbit-wm
 ./install.sh
 ```
 
+You need Rust and a few build libraries first. [What you need](compositor/docs/session.md#what-you-need) has the one command for Arch.
+
 Then log out and choose **Orbit** on the login screen. `./uninstall.sh` takes it all out. [compositor/docs/session.md](compositor/docs/session.md) covers the options, logs and error codes.
 
 ### Just the wallpapers, or just the corners
@@ -58,7 +62,7 @@ You don't need the whole of Orbit. The live wallpapers and the Corners applet al
 | `applets/` | The cosmic-applets fork: Window Layout applet, Corners, Liquid Glass and Orbit Settings |
 | `wallpaper/` | The cosmic-bg fork with live wallpapers |
 
-Both keep their upstream history so they can follow each COSMIC release. `COSMIC_EPOCH` says which release Orbit is based on.
+All three keep their upstream history so they can follow each COSMIC release. `COSMIC_EPOCH` says which release Orbit is based on.
 
 ## How it was made
 
