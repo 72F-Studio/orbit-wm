@@ -1,0 +1,12 @@
+bluetooth = Bluetooth
+other-devices = Andra Bluetooth-enheter
+settings = Bluetooth-inställningar...
+connected = Ansluten
+confirm-pin = Bekräfta att följande PIN matchar den som visas på { $deviceName }
+confirm = Bekräfta
+cancel = Avbryt
+unsuccessful = Parkoppling misslyckades
+check-device = Se till att { $deviceName } är påslagen, inom räckhåll och redo att parkopplas.
+try-again = Försök igen
+discoverable = Kan upptäckas
+pairable = Kan kopplas

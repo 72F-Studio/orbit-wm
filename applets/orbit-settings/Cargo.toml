@@ -1,0 +1,26 @@
+[package]
+name = "orbit-settings"
+version = "1.11.0"
+edition = "2024"
+license = "GPL-3.0-only"
+description = "Orbit: every Orbit setting in one window, with a first-run welcome"
+
+[dependencies]
+libcosmic.workspace = true
+cctk.workspace = true
+cosmic-config.workspace = true
+# The compositor's own config types, so every key is read and written the way
+# the compositor and the applets expect. The installer points this at the
+# sibling checkout, as it does for the Window Layout applet.
+cosmic-comp-config = { git = "https://github.com/72F-Studio/orbit-comp", branch = "main" }
+orbit-applet-corners = { path = "../orbit-applet-corners" }
+i18n-embed-fl.workspace = true
+i18n-embed.workspace = true
+rust-embed = { workspace = true, features = ["debug-embed"] }
+serde.workspace = true
+tracing-log.workspace = true
+tracing-subscriber.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+ron = "0.12"

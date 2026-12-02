@@ -1,0 +1,14 @@
+[Desktop Entry]
+Name=Liquid Glass
+Comment=Turn liquid glass on and off and tune how it looks
+Type=Application
+Exec=orbit-applet-glass
+Terminal=false
+Categories=COSMIC;
+Keywords=COSMIC;Applet;Orbit;Glass;Blur;Refraction;Transparency;
+Icon=com.studio72f.OrbitGlass-symbolic
+StartupNotify=true
+NoDisplay=true
+X-CosmicApplet=true
+X-CosmicShrinkable=true
+X-CosmicHoverPopup=Auto
