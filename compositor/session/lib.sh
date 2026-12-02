@@ -7,7 +7,7 @@ ORBIT_OWNER_LINE="X-OrbitOwner=$ORBIT_OWNER_ID"
 # Where problem reports go. With no email address set, reports are attached
 # to a GitHub issue by the user. Set ORBIT_REPORT_EMAIL to offer email instead.
 ORBIT_REPORT_EMAIL=${ORBIT_REPORT_EMAIL-}
-ORBIT_ISSUES_URL=https://github.com/72F-Studio/orbit-comp/issues/new
+ORBIT_ISSUES_URL=https://github.com/72F-Studio/orbit-wm/issues/new
 
 ORBIT_DATA=${XDG_DATA_HOME:-$HOME/.local/share}/orbit
 ORBIT_PREFIX=$ORBIT_DATA/prefix

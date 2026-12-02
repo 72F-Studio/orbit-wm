@@ -10,7 +10,7 @@ COMP_ROOT=$(dirname -- "$SESSION_DIR")
 
 usage() {
     cat <<'EOF'
-Usage: session/install.sh [options]
+Usage: ./install.sh [options]
 
 Builds the Orbit compositor and Window Layout applet, copies them into
 ~/.local/share/orbit, and adds an "Orbit" entry to the login screen.
@@ -27,7 +27,7 @@ Options:
   -h, --help        Show this help.
 
 Environment:
-  ORBIT_APPLETS_DIR  Checkout of orbit-applets (default: ../orbit-applets).
+  ORBIT_APPLETS_DIR  Folder with Orbit's applets (default: ../applets).
 EOF
 }
 
@@ -76,8 +76,13 @@ if [ "$SYSTEM" = true ] && [ -z "$DESTDIR" ] && [ ! -x /usr/bin/start-cosmic ]; 
         "/usr/bin/start-cosmic is missing"
 fi
 
-ORBIT_EPOCH=$(git -C "$COMP_ROOT" describe --tags --match 'epoch-*' --abbrev=0 2>/dev/null || echo unknown)
-ORBIT_DESCRIBE=$(git -C "$COMP_ROOT" describe --tags --match 'epoch-*' --dirty 2>/dev/null || echo unknown)
+# The COSMIC release Orbit is based on is kept in a file, because the
+# upstream epoch tags of the compositor and the applets point at different
+# commits and can't both live in this repository.
+ORBIT_EPOCH=unknown
+[ -r "$COMP_ROOT/../COSMIC_EPOCH" ] && ORBIT_EPOCH=$(tr -d '[:space:]' <"$COMP_ROOT/../COSMIC_EPOCH")
+[ -n "$ORBIT_EPOCH" ] || ORBIT_EPOCH=unknown
+ORBIT_DESCRIBE="$ORBIT_EPOCH-$(git -C "$COMP_ROOT" describe --always --dirty 2>/dev/null || echo unknown)"
 SYSTEM_COSMIC=
 if command -v pacman >/dev/null 2>&1; then
     SYSTEM_COSMIC=$(pacman -Q cosmic-session 2>/dev/null | awk '{print $2}' | sed -E 's/^[0-9]+://; s/-[^-]+$//') || true
@@ -89,10 +94,10 @@ if [ -n "$SYSTEM_COSMIC" ] && [ "$ORBIT_EPOCH" != unknown ] && [ "epoch-$SYSTEM_
         "Your COSMIC is $SYSTEM_COSMIC and this Orbit checkout is based on ${ORBIT_EPOCH#epoch-}. The panel, settings or login can misbehave when they don't match. If anything goes wrong, pick the normal COSMIC session at the login screen."
 fi
 
-APPLETS_DIR=${ORBIT_APPLETS_DIR:-$(dirname -- "$COMP_ROOT")/orbit-applets}
+APPLETS_DIR=${ORBIT_APPLETS_DIR:-$(dirname -- "$COMP_ROOT")/applets}
 if [ "$APPLET" = true ] && [ ! -f "$APPLETS_DIR/cosmic-applet-tiling/Cargo.toml" ]; then
     orbit_warn ORB-W02 "Window Layout applet not found" \
-        "Couldn't find the orbit-applets checkout at $APPLETS_DIR, so the panel keeps COSMIC's own layout applet, which has no Scrolling button. Keyboard shortcuts still work. Set ORBIT_APPLETS_DIR to use a different folder."
+        "Couldn't find Orbit's applets at $APPLETS_DIR, so the panel keeps COSMIC's own layout applet, which has no Scrolling button. Keyboard shortcuts still work. Set ORBIT_APPLETS_DIR to use a different folder."
     APPLET=false
 fi
 
@@ -126,21 +131,11 @@ if [ "$BUILD" = true ]; then
             "cargo build exited with status $? (profile $PROFILE)"
     if [ "$APPLET" = true ]; then
         orbit_step "Building the panel applets ($PROFILE)"
-        # The Window Layout applet reads the compositor's settings through
-        # cosmic-comp-config, which its Cargo.toml takes from GitHub. Build it
-        # against this checkout's copy instead, so the applets and the
-        # compositor being installed agree on every setting. The patch
-        # rewrites Cargo.lock, so the committed one is put back afterwards.
-        applet_lock="$APPLETS_DIR/Cargo.lock"
-        lock_backup=$(mktemp) && cp -- "$applet_lock" "$lock_backup" \
-            || orbit_fail ORB-I12 "The applets' lock file couldn't be saved" \
-                "The installer keeps a copy of orbit-applets/Cargo.lock while it builds and couldn't make one. Check that the disk isn't full, then try again." \
-                "copying $applet_lock to a temporary file failed"
+        # The applets take cosmic-comp-config from ../compositor by path, so
+        # they always agree with the compositor being installed.
         applet_status=0
-        cargo build "${profile_flag[@]}" --manifest-path "$APPLETS_DIR/Cargo.toml" \
-            --config "patch.\"https://github.com/72F-Studio/orbit-comp\".cosmic-comp-config.path=\"$COMP_ROOT/cosmic-comp-config\"" \
+        cargo build --locked "${profile_flag[@]}" --manifest-path "$APPLETS_DIR/Cargo.toml" \
             "${applet_packages[@]}" || applet_status=$?
-        cp -- "$lock_backup" "$applet_lock" && rm -f -- "$lock_backup"
         [ "$applet_status" -eq 0 ] || orbit_fail ORB-I05 "The Window Layout applet didn't build" \
             "Compiling the panel applets failed. You can install without them using --no-applet; the panel then keeps COSMIC's own layout applet." \
             "cargo build ${applet_packages[*]} exited with status $applet_status (profile $PROFILE)"

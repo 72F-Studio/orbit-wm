@@ -15,24 +15,23 @@ session stays installed and unchanged, so you can switch back at any time.
   sudo pacman -S --needed rust base-devel libinput libxkbcommon mesa libdisplay-info seatd pixman
   ```
 
-- The `orbit-applets` checkout next to `orbit-comp`, for the Window Layout
-  applet with its Scrolling button. Without it the panel keeps COSMIC's own
-  applet, and the keyboard shortcuts still work.
+- The `applets/` folder of the same checkout, for the Window Layout applet
+  with its Scrolling button. Without it the panel keeps COSMIC's own applet,
+  and the keyboard shortcuts still work.
 
 ## Install
 
-Clone both repos side by side:
+Clone the repository:
 
 ```bash
-git clone https://github.com/72F-Studio/orbit-comp.git
-git clone https://github.com/72F-Studio/orbit-applets.git
-cd orbit-comp
+git clone https://github.com/72F-Studio/orbit-wm.git
+cd orbit-wm
 ```
 
-Then, from the `orbit-comp` checkout:
+Then run the installer:
 
 ```bash
-session/install.sh
+compositor/session/install.sh
 ```
 
 This builds both projects (the first release build takes a while), copies
@@ -44,13 +43,13 @@ password to add two files:
 
 Then save your work, log out, choose **Orbit** on the login screen, and log in.
 
-After you change the code, run `session/install.sh` again and log in again.
+After you change the code, run `compositor/session/install.sh` again and log in again.
 The installed copy doesn't change while you rebuild, so a running Orbit
 session never picks up a half-built binary.
 
 Useful options: `--build-only` (no login screen entry and no password),
 `--debug` (faster to build), `--no-build` (install what's already built), and
-`--no-applet`. Run `session/install.sh --help` for the full list.
+`--no-applet`. Run `compositor/session/install.sh --help` for the full list.
 
 ## Using it
 
@@ -164,7 +163,7 @@ so changes you make in one session appear in the other.
   without a desktop.
 - **The login screen loops or the screen stays black:** choose **COSMIC** on
   the login screen. If you can't, press Ctrl+Alt+F3, log in, and run
-  `session/uninstall.sh`.
+  `compositor/session/uninstall.sh`.
 - **To report a problem**, run:
 
   ```bash
@@ -193,9 +192,9 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-I09 | Adding the login screen files failed (often a cancelled password) |
 | ORB-I10 | The installer was run as root                                 |
 | ORB-I11 | `--destdir` isn't an absolute path                            |
-| ORB-I12 | The applets' `Cargo.lock` couldn't be backed up before building |
+| ORB-I12 | No longer used (the applets' `Cargo.lock` backup, before the two repos were merged) |
 | ORB-W01 | Orbit and the installed COSMIC are different versions          |
-| ORB-W02 | The `orbit-applets` checkout wasn't found; COSMIC's applet is used |
+| ORB-W02 | The `applets/` folder wasn't found; COSMIC's applet is used |
 | ORB-S01 | Orbit's compositor isn't installed; normal COSMIC was started  |
 | ORB-S02 | COSMIC's session launcher is missing                          |
 | ORB-S03 | `orbit-session` was run inside a running desktop               |
@@ -218,7 +217,7 @@ never reused.
 Log in to normal COSMIC, then run:
 
 ```bash
-session/uninstall.sh
+compositor/session/uninstall.sh
 ```
 
 It removes only files Orbit's installer created. Add `--purge` to also delete

@@ -1,0 +1,98 @@
+name: Orbit
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+        branches: [main]
+    schedule:
+        # Mondays: check that main still merges with the newest COSMIC release.
+        - cron: "0 6 * * 1"
+    workflow_dispatch:
+
+env:
+    DEPS: libudev-dev libgbm-dev libxkbcommon-dev libegl1-mesa-dev libwayland-dev libinput-dev libdbus-1-dev libsystemd-dev libseat-dev libdisplay-info-dev libpixman-1-dev
+
+jobs:
+    compositor:
+        if: github.event_name != 'schedule'
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: compositor
+        steps:
+            - uses: actions/checkout@v6
+            - uses: dtolnay/rust-toolchain@stable
+              with:
+                  components: rustfmt, clippy
+            - uses: actions/cache@v5
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      compositor/target
+                  key: ${{ runner.os }}-orbit-comp-${{ hashFiles('compositor/Cargo.lock') }}
+            - run: sudo apt-get update && sudo apt-get install -y $DEPS
+            - name: Format
+              run: cargo +stable fmt --all -- --check
+            - name: Clippy
+              # Two lints fire only in upstream cosmic-comp code (deprecated
+              # fetch_update, and needless_bool in shell/layout/mod.rs). They
+              # are allowed here instead of editing upstream files, which
+              # would conflict on every merge. Everything else is an error.
+              run: cargo +stable clippy --all-features -- -D warnings -A deprecated -A clippy::needless_bool
+            - name: Tests
+              run: cargo +stable test --workspace
+            - name: Session script tests
+              run: python3 -m unittest discover -s session/tests -v
+
+    applets:
+        if: github.event_name != 'schedule'
+        runs-on: ubuntu-latest
+        defaults:
+            run:
+                working-directory: applets
+        steps:
+            - uses: actions/checkout@v6
+            - uses: dtolnay/rust-toolchain@stable
+            - uses: actions/cache@v5
+              with:
+                  path: |
+                      ~/.cargo/registry
+                      ~/.cargo/git
+                      applets/target
+                  key: ${{ runner.os }}-orbit-applets-${{ hashFiles('applets/Cargo.lock') }}
+            - run: sudo apt-get update && sudo apt-get install -y $DEPS libpulse-dev libpipewire-0.3-dev libclang-dev
+            - name: Tests
+              run: cargo +stable test --locked -p cosmic-applet-tiling -p orbit-applet-corners -p orbit-applet-glass -p orbit-settings
+
+    upstream-merge:
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v6
+              with:
+                  fetch-depth: 0
+            - name: Try merging the newest COSMIC epoch tag
+              run: |
+                  git config user.name "Orbit CI"
+                  git config user.email "ci@invalid"
+                  base=$(tr -d '[:space:]' < COSMIC_EPOCH)
+                  failed=0
+                  for pair in compositor:cosmic-comp applets:cosmic-applets; do
+                      dir=${pair%%:*} repo=${pair#*:}
+                      latest=$(git ls-remote --tags --refs "https://github.com/pop-os/$repo.git" 'epoch-*' \
+                          | sed 's#.*refs/tags/##' | sort -V | tail -n 1)
+                      echo "$dir is based on $base; newest $repo release is $latest."
+                      [ "$latest" = "$base" ] && continue
+                      git fetch --quiet --no-tags "https://github.com/pop-os/$repo.git" "refs/tags/$latest"
+                      if git merge --no-commit -Xsubtree="$dir" FETCH_HEAD; then
+                          echo "::notice::$dir merges cleanly with $latest."
+                      else
+                          git diff --name-only --diff-filter=U || true
+                          echo "::error::$dir conflicts with $latest. Merge it by hand."
+                          failed=1
+                      fi
+                      git merge --abort 2>/dev/null || git reset --hard --quiet
+                  done
+                  exit $failed

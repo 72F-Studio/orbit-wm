@@ -1,8 +1,8 @@
 # Notice
 
 This is a modified version of [cosmic-applets](https://github.com/pop-os/cosmic-applets)
-by System76, kept for the Orbit scrolling tiling compositor
-([72F-Studio/orbit-comp](https://github.com/72F-Studio/orbit-comp)). It
+by System76, kept for the Orbit scrolling tiling compositor in
+`../compositor/`. It
 is not a System76 project and is not supported by the COSMIC developers.
 
 ## Licence
@@ -12,14 +12,17 @@ unchanged.
 
 ## Modifications (GPL-3.0 section 5(a))
 
-Only `cosmic-applet-tiling/` is changed. It adds a **Scrolling** mode beside
-Floating and Tiling, which writes the compositor's `tiling_engine` setting, and
-a matching panel icon.
+`cosmic-applet-tiling/` is changed. It adds a **Scrolling** mode beside
+Floating and Tiling, which writes the compositor's `tiling_engine` setting, a
+matching panel icon and Orbit's scrolling settings.
+
+`orbit-applet-corners/`, `orbit-applet-glass/` and `orbit-settings/` are new.
 
 | Date       | Change                                                                 |
 |------------|------------------------------------------------------------------------|
 | 2026-09-14 | Applet changes written by miguel-das on top of upstream `e01b16f4`.    |
 | 2026-11-15 | Imported into this fork and rebased onto upstream `epoch-1.11.0`.      |
+| 2026-12-02 | Merged upstream `epoch-1.12.0`; moved into the Orbit repository.      |
 
 ## Origin and credit
 

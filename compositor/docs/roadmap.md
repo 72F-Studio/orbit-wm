@@ -76,9 +76,16 @@ strip), radial launchers.
 
 ## Maintenance
 
-- Rebase `main` onto each COSMIC epoch tag (`git fetch upstream`, then
-  `git rebase epoch-X.Y.Z`). Keep Orbit code in its own files
+- Merge each COSMIC epoch tag into both folders, then update `COSMIC_EPOCH`
+  at the root:
+
+  ```bash
+  git fetch --no-tags https://github.com/pop-os/cosmic-comp.git refs/tags/epoch-X.Y.Z
+  git merge -Xsubtree=compositor FETCH_HEAD
+  git fetch --no-tags https://github.com/pop-os/cosmic-applets.git refs/tags/epoch-X.Y.Z
+  git merge -Xsubtree=applets FETCH_HEAD
+  ```
+
+  Keep Orbit code in its own files
   (`src/shell/layout/scrolling/`, `src/backend/render/scrolling_backdrop.rs`)
   and keep hooks in upstream files small and marked `// Orbit:`.
-- Move the `orbit-applets` dependency on `cosmic-comp-config` to a git URL
-  once `orbit-comp` is published.

@@ -29,7 +29,7 @@ use tracing::error;
 
 const ID: &str = "com.studio72f.OrbitCorners";
 const ICON: &str = "com.studio72f.OrbitCorners-symbolic";
-const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-comp/issues/new";
+const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-wm/issues/new";
 
 /// A user-visible failure. Each stage has its own stable code.
 #[derive(Clone, Debug)]

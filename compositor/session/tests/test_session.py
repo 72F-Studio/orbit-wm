@@ -32,10 +32,10 @@ class SessionScripts(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(tmp.name)
         # Spaces on purpose: the real checkout lives under "Orbit WM".
-        self.root = self.tmp / "dev dir" / "orbit-comp"
+        self.root = self.tmp / "dev dir" / "compositor"
         shutil.copytree(SESSION, self.root / "session", ignore=shutil.ignore_patterns("tests", "__pycache__"))
         write_exe(self.root / "target/debug/cosmic-comp", "#!/bin/sh\necho fake compositor\n")
-        applets = self.tmp / "dev dir" / "orbit-applets"
+        applets = self.tmp / "dev dir" / "applets"
         write_exe(applets / "target/debug/cosmic-applet-tiling", "#!/bin/sh\n")
         data = applets / "cosmic-applet-tiling/data"
         (data / "icons/scalable/apps").mkdir(parents=True)

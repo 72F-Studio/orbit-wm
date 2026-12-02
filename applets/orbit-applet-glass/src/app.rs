@@ -27,7 +27,7 @@ use tracing::error;
 
 const ID: &str = "com.studio72f.OrbitGlass";
 const ICON: &str = "com.studio72f.OrbitGlass-symbolic";
-const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-comp/issues/new";
+const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-wm/issues/new";
 
 const POPUP_WIDTH: f32 = 380.0;
 const POPUP_MAX_HEIGHT: f32 = 720.0;

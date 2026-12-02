@@ -4,7 +4,7 @@
 
 use crate::fl;
 
-pub const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-comp/issues/new";
+pub const ISSUES_URL: &str = "https://github.com/72F-Studio/orbit-wm/issues/new";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Failure {

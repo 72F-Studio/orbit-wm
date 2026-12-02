@@ -9,7 +9,7 @@ SESSION_DIR=$(cd -- "$(dirname -- "$(readlink -f -- "$0")")" && pwd -P)
 
 usage() {
     cat <<'EOF'
-Usage: session/uninstall.sh [--purge] [--destdir DIR]
+Usage: ./uninstall.sh [--purge] [--destdir DIR]
 
 Removes the Orbit login screen entry and ~/.local/share/orbit. Only files
 that Orbit's installer created are removed. Your COSMIC settings and the
