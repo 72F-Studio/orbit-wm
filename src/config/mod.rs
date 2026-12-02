@@ -92,6 +92,7 @@ pub(crate) fn apply_scrolling_config(scrolling: &ScrollingConfig) {
             centering: scrolling.centering,
             center_single_column: scrolling.center_single_column,
             new_window_position: scrolling.new_window_position,
+            rubber_band: scrolling.rubber_band,
         },
         scrolling
             .width_rules

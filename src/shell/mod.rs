@@ -4642,6 +4642,18 @@ impl Shell {
             .glide_scrolling_viewport(throw, snap, center)
     }
 
+    /// Orbit: spring back any rubber-band stretch on this workspace.
+    pub fn release_scrolling_overshoot(
+        &mut self,
+        output: &Output,
+        workspace_handle: WorkspaceHandle,
+    ) -> bool {
+        let Some(workspace) = self.active_space_mut(output) else {
+            return false;
+        };
+        workspace.handle == workspace_handle && workspace.tiling_layer.release_scrolling_overshoot()
+    }
+
     /// Orbit: after a pan that moved focus, settle the strip on this
     /// workspace. See `TilingLayout::settle_scroll_focus`.
     pub fn settle_scroll_focus(

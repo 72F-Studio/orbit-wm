@@ -2232,6 +2232,18 @@ impl TilingLayout {
         true
     }
 
+    /// Orbit: spring a rubber-band stretch back when the fingers lift.
+    pub fn release_scrolling_overshoot(&mut self) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling || !self.scrolling.release_overshoot() {
+            return false;
+        }
+        let gaps = self.gaps();
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        let blocker = self.update_positions_for(&mut tree, gaps);
+        self.push_scrolling_animation(tree, blocker);
+        true
+    }
+
     pub fn settle_scroll_focus(&mut self, center: bool) -> bool {
         if self.tiling_engine != TilingEngine::Scrolling {
             return false;

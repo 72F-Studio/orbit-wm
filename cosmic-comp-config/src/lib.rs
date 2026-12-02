@@ -257,6 +257,9 @@ pub struct ScrollingConfig {
     pub focus_flash: bool,
     /// Three fingers up open the strip overview; down close it.
     pub swipe_overview: bool,
+    /// Panning past either end of the strip stretches a little and springs
+    /// back when the fingers lift.
+    pub rubber_band: bool,
     /// Blur the wallpaper and desktop icons behind scrolling workspaces.
     pub backdrop_blur: bool,
     /// How strongly the backdrop is blurred, from `MIN_BLUR_STRENGTH` (soft,
@@ -375,6 +378,7 @@ impl Default for ScrollingConfig {
             hot_corner: HotCorner::Off,
             focus_flash: true,
             swipe_overview: true,
+            rubber_band: true,
             backdrop_blur: true,
             backdrop_blur_strength: 12,
             window_opacity: 1.0,

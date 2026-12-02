@@ -1482,6 +1482,11 @@ impl State {
                 if let Some(seat) = maybe_seat {
                     self.common.idle_notifier_state.notify_activity(&seat);
                     if let Some(ref gesture_state) = self.common.gesture_state {
+                        // Orbit: kept for the rubber-band release after the match.
+                        let pan_target =
+                            matches!(gesture_state.action, Some(SwipeAction::ScrollingPan))
+                                .then(|| gesture_state.scrolling_pan_target.clone())
+                                .flatten();
                         match gesture_state.action {
                             Some(SwipeAction::NextWorkspace) | Some(SwipeAction::PrevWorkspace) => {
                                 let velocity = gesture_state.velocity();
@@ -1578,6 +1583,17 @@ impl State {
                                 }
                             }
                             None => {}
+                        }
+                        // Orbit: whatever the lift did, a stretch past the
+                        // end of the strip springs back.
+                        if let Some(target) = pan_target
+                            && self
+                                .common
+                                .shell
+                                .write()
+                                .release_scrolling_overshoot(&target.output, target.workspace)
+                        {
+                            self.backend.schedule_render(&target.output);
                         }
                         self.common.gesture_state = None;
                     } else {
