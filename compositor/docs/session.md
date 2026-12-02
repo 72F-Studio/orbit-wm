@@ -122,6 +122,7 @@ workspace with **Super+Y** or the Window Layout applet. Then:
 |---|---|
 | Super+Left / Super+Right | Focus the column to the left or right. At the edge, focus moves to the next monitor |
 | Super+Shift+Left / Right | Move the window left or right |
+| Super+Shift+Up / Down | Put the window above or below another one in the same column, or move it up or down there. Super+Shift+Left / Right takes it back out |
 | Super+Ctrl+Up / Super+Ctrl+Down | Switch workspace (stacked vertically while scrolling) |
 | Super+C | Centre the focused column |
 | Super+R / Super+Shift+R | Cycle the column width up or down |
@@ -138,6 +139,7 @@ workspace with **Super+Y** or the Window Layout applet. Then:
 | Super+Alt+Shift+1–9 | Move the focused column to position 1–9 |
 | Super+Alt+W | Open the focused window's app at its current width from now on |
 | Super+Alt+C | Cycle this workspace's scrolling: as needed, centre, centre if hidden, then back to your global setting. Lasts until you log out |
+| Super+G | Float the window above the strip, or put it back in. Floating windows stay put while the strip scrolls |
 | Super+` | Hide or show the workspace's floating windows (scratch layer) |
 | Super+Shift+O | Overview: zoom out to see the whole strip. Click a window to go to it; Escape closes it. Windows don't react to hover while it's open |
 | Three-finger swipe sideways | Pan the strip |

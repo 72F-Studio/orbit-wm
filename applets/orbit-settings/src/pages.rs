@@ -427,11 +427,13 @@ pub fn shortcuts() -> Vec<(String, Vec<(String, &'static str)>)> {
             fl!("section-arrange"),
             vec![
                 (fl!("sc-move-window"), "Super + Shift + ← / →"),
+                (fl!("sc-same-column"), "Super + Shift + ↑ / ↓"),
                 (fl!("sc-move-column"), "Super + Shift + Page Up / Page Down"),
                 (fl!("sc-move-ends"), "Super + Shift + Home / End"),
                 (fl!("sc-center"), "Super + C"),
                 (fl!("sc-squeeze"), "Super + [ / ]"),
                 (fl!("sc-tabs"), "Super + S"),
+                (fl!("sc-float"), "Super + G"),
                 (fl!("sc-scratch"), "Super + `"),
                 (fl!("sc-centering"), "Super + Alt + C"),
             ],
