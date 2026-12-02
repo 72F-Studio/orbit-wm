@@ -38,6 +38,8 @@ pub struct GestureState {
     /// Captured at begin so a gesture cannot migrate to another workspace or
     /// become eligible after beginning outside Scrolling mode.
     pub scrolling_pan_target: Option<ScrollingPanTarget>,
+    /// Orbit: this pan moved focus to another window.
+    pub scroll_focus_moved: bool,
     pub delta: f64,
     // Delta tracking inspired by Niri (GPL-3.0) https://github.com/YaLTeR/niri/tree/v0.1.3
     pub history: VecDeque<SwipeEvent>,
@@ -50,6 +52,7 @@ impl GestureState {
             direction: None,
             action: None,
             scrolling_pan_target: None,
+            scroll_focus_moved: false,
             delta: 0.0,
             history: VecDeque::new(),
         }
@@ -118,6 +121,12 @@ impl GestureState {
 
         let total_delta = self.history.iter().map(|event| event.delta).sum::<f64>();
         total_delta / total_time
+    }
+
+    /// Orbit: how much further a released swipe would travel while slowing
+    /// to a halt, in the same units and sign as the deltas it was fed.
+    pub fn throw_distance(velocity: f64) -> f64 {
+        -velocity / (1000. * DECELERATION_TOUCHPAD.ln())
     }
 
     /// Computes the gesture end position after decelerating to a halt.

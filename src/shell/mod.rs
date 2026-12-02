@@ -2503,6 +2503,7 @@ impl Shell {
                         .is_some_and(|state| state.lock().unwrap().is_animating())
                 })
             })
+            || crate::backend::render::scrolling_backdrop::focus_flash_going()
             || self.seats.iter().any(|seat| {
                 seat.user_data()
                     .get::<crate::backend::render::cursor::CursorState>()
@@ -4614,6 +4615,44 @@ impl Shell {
             return None;
         }
         workspace.tiling_layer.scroll_focus_target(threshold)
+    }
+
+    /// Orbit: carry a released swipe on with its momentum on this workspace.
+    /// See `TilingLayout::glide_scrolling_viewport`.
+    pub fn glide_scrolling(
+        &mut self,
+        output: &Output,
+        workspace_handle: WorkspaceHandle,
+        throw: f64,
+        snap: bool,
+        center: bool,
+    ) -> bool {
+        let Some(workspace) = self.active_space_mut(output) else {
+            return false;
+        };
+        if workspace.handle != workspace_handle {
+            return false;
+        }
+        workspace
+            .tiling_layer
+            .glide_scrolling_viewport(throw, snap, center)
+    }
+
+    /// Orbit: after a pan that moved focus, settle the strip on this
+    /// workspace. See `TilingLayout::settle_scroll_focus`.
+    pub fn settle_scroll_focus(
+        &mut self,
+        output: &Output,
+        workspace_handle: WorkspaceHandle,
+        center: bool,
+    ) -> bool {
+        let Some(workspace) = self.active_space_mut(output) else {
+            return false;
+        };
+        if workspace.handle != workspace_handle {
+            return false;
+        }
+        workspace.tiling_layer.settle_scroll_focus(center)
     }
 
     #[must_use]

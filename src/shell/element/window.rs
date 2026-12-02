@@ -525,6 +525,9 @@ impl CosmicWindow {
         } else {
             location
         };
+        // The window's outline, title bar included, before the client's own
+        // top corners are squared off below.
+        let outer_radii = radii;
 
         let (mut geo, bg_divider) = self.0.with_program(|p| {
             (
@@ -538,6 +541,48 @@ impl CosmicWindow {
         }
         if let Some(max_size) = max_size {
             geo.size = geo.size.clamp(Size::default(), max_size.to_f64());
+        }
+
+        // Orbit: a force rule on a window with a COSMIC title bar puts one pane
+        // of glass behind both, instead of glass behind the client alone. The
+        // title bar's own blur and the client's forced glass are skipped, and
+        // both are drawn at the rule's opacity.
+        use crate::backend::render::wayland::{
+            SurfaceRenderElement,
+            blur_effect::{BlurElement, force_opacity, force_title_bars},
+        };
+        let whole_window_glass = has_ssd
+            && force_title_bars()
+            && self
+                .0
+                .with_program(|p| force_opacity(|| p.window.app_id()))
+                .is_some();
+        let content_alpha = if whole_window_glass {
+            self.0
+                .with_program(|p| force_opacity(|| p.window.app_id()))
+                .map_or(alpha, |opacity| alpha * opacity)
+        } else {
+            alpha
+        };
+        let mut forced_glass = None;
+        if whole_window_glass {
+            forced_glass = self.0.with_program(|p| {
+                let strength = (p.theme.lock().unwrap().cosmic().frosted as u8 + 1) as usize;
+                BlurElement::forced(
+                    renderer,
+                    p.window.user_data(),
+                    geo,
+                    scale.x,
+                    outer_radii,
+                    strength,
+                )
+                .inspect_err(|err| tracing::warn!(?err, "Failed to build forced glass"))
+                .ok()
+                .flatten()
+            });
+            if let Some(rim) = forced_glass.as_mut().and_then(|glass| glass.take_rim()) {
+                push_above(SurfaceRenderElement::from(rim).into());
+            }
         }
 
         if (has_ssd || clip) && !is_maximized {
@@ -570,16 +615,17 @@ impl CosmicWindow {
             } else {
                 0
             };
-            p.window.push_render_elements(
+            p.window.push_render_elements_with_force(
                 renderer,
                 window_loc,
                 scale,
-                alpha,
+                content_alpha,
                 scanout_override,
                 scanout_node,
                 clip,
                 radii,
                 frosted,
+                !whole_window_glass,
                 &mut |elem| push_above(elem.into()),
                 Some(&mut |elem| push_below(elem.into())),
             );
@@ -592,15 +638,20 @@ impl CosmicWindow {
                 + self
                     .0
                     .with_program(|p| p.window.geometry().loc.to_physical_precise_round(scale));
-            self.0.push_render_elements(
+            self.0.push_render_elements_with_blur(
                 renderer,
                 ssd_loc,
                 scale,
-                alpha,
+                content_alpha,
                 radii,
+                !whole_window_glass,
                 &mut |elem| push_above(elem.into()),
                 Some(&mut |elem| push_below(elem.into())),
             );
+        }
+
+        if let Some(glass) = forced_glass {
+            push_below(SurfaceRenderElement::from(glass).into());
         }
     }
 

@@ -76,7 +76,7 @@ use smithay::{
 use crate::{
     backend::render::{
         element::AsGlowRenderer,
-        wayland::blur_effect::{BlurElement, BlurState},
+        wayland::blur_effect::{BlurElement, BlurState, GlassRimElement},
     },
     utils::iced::state::State,
 };
@@ -1075,9 +1075,31 @@ impl<P: Program + Send + 'static> IcedElement<P> {
         &self,
         renderer: &mut R,
         location: Point<i32, Physical>,
+        scale: Scale<f64>,
+        alpha: f32,
+        radii: [u8; 4],
+        push_above: &mut dyn FnMut(IcedRenderElement<R>),
+        push_below: Option<&mut dyn FnMut(IcedRenderElement<R>)>,
+    ) where
+        R: AsGlowRenderer + ImportMem,
+        R::TextureId: Send + Clone + 'static,
+    {
+        self.push_render_elements_with_blur(
+            renderer, location, scale, alpha, radii, true, push_above, push_below,
+        )
+    }
+
+    /// Orbit: like `push_render_elements`, with the element's own blur
+    /// optional, for when forced glass already covers it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_render_elements_with_blur<R>(
+        &self,
+        renderer: &mut R,
+        location: Point<i32, Physical>,
         mut scale: Scale<f64>,
         alpha: f32,
         mut radii: [u8; 4],
+        own_blur: bool,
         push_above: &mut dyn FnMut(IcedRenderElement<R>),
         push_below: Option<&mut dyn FnMut(IcedRenderElement<R>)>,
     ) where
@@ -1194,7 +1216,7 @@ impl<P: Program + Send + 'static> IcedElement<P> {
                 }
             }
 
-            match MemoryRenderBufferRenderElement::from_buffer(
+            let ui = match MemoryRenderBufferRenderElement::from_buffer(
                 renderer,
                 location.to_f64(),
                 buffer,
@@ -1213,13 +1235,15 @@ impl<P: Program + Send + 'static> IcedElement<P> {
                 ),
                 Kind::Unspecified,
             ) {
-                Ok(buffer) => {
-                    push_above(buffer.into());
+                Ok(buffer) => Some(buffer),
+                Err(err) => {
+                    tracing::warn!("What? {:?}", err);
+                    None
                 }
-                Err(err) => tracing::warn!("What? {:?}", err),
-            }
+            };
 
-            if internal_ref.theme.transparent {
+            let mut blur = None;
+            if own_blur && internal_ref.theme.transparent {
                 for radius in radii.iter_mut() {
                     *radius = ((*radius as f64) * internal_ref.additional_scale).round() as u8;
                 }
@@ -1241,16 +1265,26 @@ impl<P: Program + Send + 'static> IcedElement<P> {
                     scale.x,
                     radii,
                     (internal_ref.theme.cosmic().frosted as u8 + 1) as usize,
+                    true,
                 ) {
-                    Ok(Some(elem)) => {
-                        if let Some(push_below) = push_below {
-                            push_below(elem.into())
-                        } else {
-                            push_above(elem.into())
-                        }
-                    }
-                    Ok(None) => {}
+                    Ok(elem) => blur = elem,
                     Err(err) => tracing::warn!("Blur elem error: {:?}", err),
+                }
+            }
+
+            // Orbit: glass draws its lit stroke above the UI, so the UI's own
+            // background can't hide it.
+            if let Some(rim) = blur.as_mut().and_then(|b| b.take_rim()) {
+                push_above(rim.into());
+            }
+            if let Some(ui) = ui {
+                push_above(ui.into());
+            }
+            if let Some(elem) = blur {
+                if let Some(push_below) = push_below {
+                    push_below(elem.into())
+                } else {
+                    push_above(elem.into())
                 }
             }
         }
@@ -1261,4 +1295,5 @@ render_elements! {
     pub IcedRenderElement<R> where R: ImportMem + AsGlowRenderer, R::TextureId: Send;
     UI=MemoryRenderBufferRenderElement<R>,
     Blur=BlurElement,
+    Rim=GlassRimElement,
 }

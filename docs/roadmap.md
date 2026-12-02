@@ -32,14 +32,47 @@ M medium, L large.
 - Per-workspace centering (Super+Alt+C), until logout.
 - The overview ignores hover, so the pointer never points at the wrong window.
 - Tabbed columns, through COSMIC's existing window stacks (Super+S).
+- Orbit Settings: every setting in one window, with a first-run welcome,
+  blur and glass, corners, window rules and a styleable position bar.
+- Empty desktop switch in Orbit Settings (COSMIC Files' own setting).
+- Swipe glide: a released three-finger swipe carries on with its speed and
+  snaps to a column edge, or a column centre when centering is Always.
+- Hot corner for the strip overview, off by default.
+- Focus flash: the outline pulses after a jump by number, from the
+  overview, or to the first or last column.
+- Position bar shape, track, thickness, length and gap.
+- Per-app blur behind windows, with an All windows rule.
 
 ## Next
 
-| Feature | Notes | Effort |
-|---|---|---|
-| Show the workspace's centering mode | An on-screen hint when Super+Alt+C changes it | S |
-| Keep per-workspace centering across logins | Needs stable workspace identities | M |
-| Orbit page in COSMIC Settings | Needs a fork of pop-os/cosmic-settings; the applet covers the same settings | L |
+Ranked from a survey of the most-used GNOME extensions, KWin scripts,
+Hyprland plugins and niri features (store downloads and GitHub stars,
+22 November 2026). Each one gets its settings in Orbit Settings. C is the
+compositor, A a panel applet, App is Orbit Settings alone.
+
+| Feature | From | Notes | Effort | Where |
+|---|---|---|---|---|
+| Rubber-band at the strip ends | PaperWM, niri | The strip stretches past the first or last column and springs back, instead of stopping hard | S–M | C |
+| Four-finger swipe opens the overview | niri, GNOME | Pairs with swipe glide | S | C |
+| Open and close animations, column insert | Burn My Windows, Compiz effects, niri | Neighbours slide apart as a new column grows in. Start with three or four presets | M | C |
+| Rounded corners on app windows, with shadow | Rounded Window Corners Reborn, KDE-Rounded-Corners | Clip every client to the Windows radius from Corners | S–M | C |
+| Focus ring gradient | niri | An Oklch gradient along the active outline | S | C |
+| Drag to reorder columns, with an insert hint | niri, PaperWM, Karousel | Super+drag, a line shows where it lands, edges auto-scroll | M | C |
+| Most-recent window switcher with thumbnails | Coverflow Alt-Tab, AATWS | Picking a window scrolls the strip to it. Check COSMIC's Alt-Tab first | M | C |
+| Window rules beyond width | Auto Move Windows, PiP on top | Open on a workspace or output, start floating, keep on top | M | C |
+| Hide chosen apps from screen sharing | niri | Password managers show as a blank box | S–M | C |
+| Workspace bar with names and app icons | Space Bar | Pairs with the position bar | S | A |
+| Show the workspace's centering mode | | An on-screen hint when Super+Alt+C changes it | S | C |
+| Keep per-workspace centering across logins | | Needs stable workspace identities | M | C |
+
+Later: carry windows across workspaces (PaperWM), reflow animation for
+width changes, scratch layer animation, jump hints over columns, drag
+between workspaces in the overview, snap zones for floating windows, dim
+unfocused windows, shake to find the cursor, a tab bar for tabbed columns.
+
+Not for Orbit: clipboard managers, system monitors, dock or menu
+replacements (COSMIC has its own), dynamic tiling layouts (they fight the
+strip), radial launchers.
 
 ## Maintenance
 

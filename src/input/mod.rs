@@ -39,7 +39,9 @@ use calloop::{
     RegistrationToken,
     timer::{TimeoutAction, Timer},
 };
-use cosmic_comp_config::{NumlockState, workspace::WorkspaceLayout};
+use cosmic_comp_config::{
+    CenteringPolicy, NumlockState, ScrollFocusSettle, workspace::WorkspaceLayout,
+};
 use cosmic_settings_config::shortcuts;
 use cosmic_settings_config::shortcuts::action::{Direction, ResizeDirection};
 #[cfg(feature = "logind")]
@@ -95,6 +97,7 @@ use std::{
 
 pub mod actions;
 pub mod gestures;
+pub mod hot_corner;
 pub mod tablet_emu;
 
 /// Identifies the input backend instance an event came from, used to disambiguate device ids
@@ -701,6 +704,12 @@ impl State {
                     );
                     ptr.frame(self);
 
+                    // Orbit: a hot corner opens the strip overview.
+                    if hot_corner::entered(output_geometry, position) {
+                        crate::backend::render::scrolling_backdrop::toggle_strip_overview();
+                        self.backend.schedule_render(&output);
+                    }
+
                     // If pointer is now in a constraint region and window is in focused, activate it
                     if let Some((under, surface_location)) = new_under
                         .and_then(|(target, loc)| Some((target.wl_surface()?.into_owned(), loc)))
@@ -876,6 +885,7 @@ impl State {
                         orbit::close_strip_overview();
                         orbit::swallow_release_of(button);
                         if let Some(mapped) = target {
+                            orbit::flash_focus();
                             Shell::set_focus(
                                 self,
                                 Some(&KeyboardFocusTarget::from(mapped)),
@@ -1357,6 +1367,25 @@ impl State {
                             };
 
                             gesture_state.action = activate_action;
+
+                            // Orbit: three fingers up opens the strip
+                            // overview, down closes it.
+                            if gesture_state.fingers == 3
+                                && gesture_state.scrolling_pan_target.is_some()
+                                && self.common.config.cosmic_conf.scrolling.swipe_overview
+                            {
+                                use crate::backend::render::scrolling_backdrop as orbit;
+                                let open = orbit::strip_overview_open();
+                                let toggle = match gesture_state.direction {
+                                    Some(Direction::Up) => !open,
+                                    Some(Direction::Down) => open,
+                                    _ => false,
+                                };
+                                if toggle {
+                                    orbit::toggle_strip_overview();
+                                    self.backend.schedule_render(&seat.active_output());
+                                }
+                            }
                         }
 
                         match gesture_state.action {
@@ -1412,6 +1441,7 @@ impl State {
                                                     threshold,
                                                 );
                                             if let Some(mapped) = focus {
+                                                gesture_state.scroll_focus_moved = true;
                                                 Shell::set_focus(
                                                     self,
                                                     Some(&KeyboardFocusTarget::from(mapped)),
@@ -1476,7 +1506,81 @@ impl State {
                                     &mut self.common.workspace_state.update(),
                                 );
                             }
-                            Some(SwipeAction::ScrollingPan) | None => {}
+                            Some(SwipeAction::ScrollingPan)
+                                if self.common.config.cosmic_conf.scrolling.swipe_glide
+                                    && gesture_state.scrolling_pan_target.is_some() =>
+                            {
+                                // Orbit: the strip carries on with the swipe's
+                                // speed and settles, snapped to a column.
+                                let scrolling = self.common.config.cosmic_conf.scrolling.clone();
+                                let natural_scroll = self
+                                    .common
+                                    .config
+                                    .cosmic_conf
+                                    .input_touchpad
+                                    .scroll_config
+                                    .as_ref()
+                                    .and_then(|config| config.natural_scroll)
+                                    .unwrap_or(false);
+                                // History deltas are signed along the swipe's
+                                // own direction; turn that into pointer x.
+                                let mut velocity = gesture_state.velocity();
+                                if gesture_state.direction == Some(Direction::Left) {
+                                    velocity = -velocity;
+                                }
+                                if natural_scroll {
+                                    velocity = -velocity;
+                                }
+                                let throw = GestureState::throw_distance(velocity);
+                                let target = gesture_state.scrolling_pan_target.clone().unwrap();
+                                let center = scrolling.centering == CenteringPolicy::Always;
+                                let glided = self.common.shell.write().glide_scrolling(
+                                    &target.output,
+                                    target.workspace,
+                                    throw,
+                                    scrolling.swipe_snap,
+                                    center,
+                                );
+                                if glided {
+                                    if scrolling.focus_follows_scroll {
+                                        let focus = self.common.shell.write().scroll_focus_target(
+                                            &target.output,
+                                            target.workspace,
+                                            scrolling.clamped_focus_scroll_threshold(),
+                                        );
+                                        if let Some(mapped) = focus {
+                                            Shell::set_focus(
+                                                self,
+                                                Some(&KeyboardFocusTarget::from(mapped)),
+                                                &seat,
+                                                None,
+                                                false,
+                                            );
+                                        }
+                                    }
+                                    self.backend.schedule_render(&target.output);
+                                }
+                            }
+                            Some(SwipeAction::ScrollingPan) => {
+                                // Orbit: optionally bring the window the pan
+                                // focused fully into view once fingers lift.
+                                let settle =
+                                    self.common.config.cosmic_conf.scrolling.scroll_focus_settle;
+                                if gesture_state.scroll_focus_moved
+                                    && settle != ScrollFocusSettle::Stay
+                                    && let Some(target) = gesture_state.scrolling_pan_target.clone()
+                                {
+                                    let settled = self.common.shell.write().settle_scroll_focus(
+                                        &target.output,
+                                        target.workspace,
+                                        settle == ScrollFocusSettle::Center,
+                                    );
+                                    if settled {
+                                        self.backend.schedule_render(&target.output);
+                                    }
+                                }
+                            }
+                            None => {}
                         }
                         self.common.gesture_state = None;
                     } else {

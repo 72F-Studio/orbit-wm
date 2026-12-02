@@ -100,12 +100,32 @@ pub(crate) fn apply_scrolling_config(scrolling: &ScrollingConfig) {
             .collect(),
     );
     crate::backend::render::scrolling_backdrop::set_backdrop_blur_enabled(scrolling.backdrop_blur);
+    crate::backend::render::scrolling_backdrop::set_backdrop_blur_strength(
+        scrolling.clamped_backdrop_blur_strength(),
+    );
+    crate::backend::render::scrolling_backdrop::set_window_opacity(
+        scrolling.clamped_window_opacity() as f32,
+        scrolling
+            .opacity_rules
+            .iter()
+            .filter(|rule| !rule.app_id.is_empty())
+            .map(|rule| {
+                (
+                    rule.app_id.clone(),
+                    scrolling.window_opacity_for(&rule.app_id) as f32,
+                )
+            })
+            .collect(),
+    );
     crate::backend::render::scrolling_backdrop::set_offscreen_opacity(
         scrolling.clamped_offscreen_opacity() as f32,
     );
     crate::backend::render::scrolling_backdrop::set_position_indicator_enabled(
         scrolling.position_indicator,
     );
+    crate::backend::render::scrolling_backdrop::set_indicator_style(scrolling.indicator_style);
+    crate::input::hot_corner::set_hot_corner(scrolling.hot_corner);
+    crate::backend::render::scrolling_backdrop::set_focus_flash_enabled(scrolling.focus_flash);
 }
 
 fn initial_tiling_engine(
@@ -240,6 +260,9 @@ impl Config {
             development_override.as_deref(),
         );
         apply_scrolling_config(&cosmic_comp_config.scrolling);
+        crate::backend::render::wayland::blur_effect::set_liquid_glass(
+            &cosmic_comp_config.liquid_glass,
+        );
 
         // `cursor_hide_timeout` was replaced by the grouped `cursor_hide` key.
         // Seed the new key once so configs hand-edited before the rename keep
@@ -1033,6 +1056,24 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                 if new != state.common.config.cosmic_conf.scrolling {
                     apply_scrolling_config(&new);
                     state.common.config.cosmic_conf.scrolling = new;
+                    let outputs = state
+                        .common
+                        .shell
+                        .read()
+                        .outputs()
+                        .cloned()
+                        .collect::<Vec<_>>();
+                    for output in &outputs {
+                        state.backend.schedule_render(output);
+                    }
+                }
+            }
+            "liquid_glass" => {
+                let new =
+                    get_config::<cosmic_comp_config::LiquidGlassConfig>(&config, "liquid_glass");
+                if new != state.common.config.cosmic_conf.liquid_glass {
+                    crate::backend::render::wayland::blur_effect::set_liquid_glass(&new);
+                    state.common.config.cosmic_conf.liquid_glass = new;
                     let outputs = state
                         .common
                         .shell

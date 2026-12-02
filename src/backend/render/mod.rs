@@ -19,7 +19,10 @@ use crate::{
             shadow::{SHADOW_SHADER, ShadowShader},
             wayland::{
                 SurfaceRenderElement,
-                blur_effect::BlurShaders,
+                blur_effect::{
+                    BlurShaders, LIQUID_GLASS_RIM_SHADER, LIQUID_GLASS_SHADER,
+                    LiquidGlassRimShader, LiquidGlassShader,
+                },
                 clipped_surface::{CLIPPING_SHADER, ClippingShader},
                 push_render_elements_from_surface_tree,
             },
@@ -433,6 +436,35 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
             UniformName::new("noise", UniformType::_1f),
         ],
     )?;
+    let liquid_glass_shader = renderer.compile_custom_texture_shader(
+        LIQUID_GLASS_SHADER,
+        &[
+            UniformName::new("geo_size", UniformType::_2f),
+            UniformName::new("corner_radius", UniformType::_4f),
+            UniformName::new("input_to_geo", UniformType::Matrix3x3),
+            UniformName::new("noise", UniformType::_1f),
+            UniformName::new("bezel", UniformType::_1f),
+            UniformName::new("refraction", UniformType::_1f),
+            UniformName::new("chromatic", UniformType::_1f),
+            UniformName::new("saturation", UniformType::_1f),
+            UniformName::new("brightness", UniformType::_1f),
+            UniformName::new("contrast", UniformType::_1f),
+            UniformName::new("falloff", UniformType::_1f),
+        ],
+    )?;
+    let liquid_glass_rim_shader = renderer.compile_custom_pixel_shader(
+        LIQUID_GLASS_RIM_SHADER,
+        &[
+            UniformName::new("corner_radius", UniformType::_4f),
+            UniformName::new("bezel", UniformType::_1f),
+            UniformName::new("rim", UniformType::_1f),
+            UniformName::new("stroke_width", UniformType::_1f),
+            UniformName::new("light_angle", UniformType::_1f),
+            UniformName::new("sheen", UniformType::_1f),
+            UniformName::new("glint", UniformType::_1f),
+            UniformName::new("falloff", UniformType::_1f),
+        ],
+    )?;
     let shadow_shader = renderer.compile_custom_pixel_shader(
         SHADOW_SHADER,
         &[
@@ -461,6 +493,12 @@ pub fn init_shaders(renderer: &mut GlesRenderer) -> Result<(), GlesError> {
     egl_context
         .user_data()
         .insert_if_missing(|| ClippingShader(clipping_shader));
+    egl_context
+        .user_data()
+        .insert_if_missing(|| LiquidGlassShader(liquid_glass_shader));
+    egl_context
+        .user_data()
+        .insert_if_missing(|| LiquidGlassRimShader(liquid_glass_rim_shader));
     egl_context
         .user_data()
         .insert_if_missing(|| ShadowShader(shadow_shader));
@@ -804,6 +842,8 @@ where
     } else {
         0
     };
+    // Orbit: a focus flash thickens the outline for a moment after a jump.
+    let active_hint = active_hint.saturating_add(scrolling_backdrop::focus_flash_extra());
 
     let output_size = output
         .geometry()
@@ -1669,4 +1709,27 @@ where
     );
 
     res.map(|res| (res, elements))
+}
+
+#[cfg(test)]
+mod shader_source_tests {
+    use super::{OUTLINE_SHADER, RECTANGLE_SHADER, shadow::SHADOW_SHADER};
+    use crate::backend::render::wayland::blur_effect::LIQUID_GLASS_RIM_SHADER;
+
+    /// smithay prepends `#version 100` to pixel shaders, so a second one in the
+    /// source fails to compile and the session can't start.
+    #[test]
+    fn pixel_shaders_have_no_version_directive() {
+        for (name, src) in [
+            ("rounded_outline", OUTLINE_SHADER),
+            ("rounded_rectangle", RECTANGLE_SHADER),
+            ("shadow", SHADOW_SHADER),
+            ("liquid_glass_rim", LIQUID_GLASS_RIM_SHADER),
+        ] {
+            assert!(
+                !src.lines().any(|l| l.trim_start().starts_with("#version")),
+                "{name}.frag is a pixel shader and must not contain #version"
+            );
+        }
+    }
 }

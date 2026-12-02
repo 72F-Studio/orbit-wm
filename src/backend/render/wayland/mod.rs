@@ -13,7 +13,10 @@ use tracing::warn;
 
 use crate::backend::render::{
     element::AsGlowRenderer,
-    wayland::{blur_effect::BlurElement, clipped_surface::ClippedSurfaceRenderElement},
+    wayland::{
+        blur_effect::{BlurElement, GlassRimElement},
+        clipped_surface::ClippedSurfaceRenderElement,
+    },
 };
 
 pub mod blur_effect;
@@ -22,6 +25,7 @@ pub mod clipped_surface;
 render_elements! {
     pub SurfaceRenderElement<R> where R: AsGlowRenderer + ImportAll, R::TextureId: Send;
     Blur=BlurElement,
+    Rim=GlassRimElement,
     Clipped=ClippedSurfaceRenderElement<R>,
     Wayland=WaylandSurfaceRenderElement<R>,
 }
@@ -98,6 +102,22 @@ pub fn push_render_elements_from_surface_tree<R>(
                                 radii,
                                 blur_strength,
                             );
+                            // Glass draws its lit stroke above the surface, so
+                            // the surface's own background can't hide it.
+                            let rim = blur
+                                .as_mut()
+                                .ok()
+                                .and_then(|b| b.as_mut())
+                                .and_then(|b| b.take_rim());
+                            if let Some(rim) = rim {
+                                if let Some(push_below) = push_below.as_mut()
+                                    && passed_main
+                                {
+                                    push_below(rim.into());
+                                } else {
+                                    push_above(rim.into());
+                                }
+                            }
                             let elem: SurfaceRenderElement<R> = if radii.iter().any(|r| *r != 0)
                                 && should_clip
                                 && ClippedSurfaceRenderElement::will_clip(

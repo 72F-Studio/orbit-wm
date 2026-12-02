@@ -115,6 +115,7 @@ impl State {
                     .write()
                     .scrolling_strip_action(seat, action);
                 if let Some(mapped) = focus {
+                    crate::backend::render::scrolling_backdrop::flash_focus();
                     Shell::set_focus(
                         self,
                         Some(&KeyboardFocusTarget::from(mapped)),

@@ -71,6 +71,20 @@ if [ ! -e "$COMP_CONFIG/tiling_engine" ]; then
     mkdir -p "$COMP_CONFIG" && printf '%s\n' Scrolling >"$COMP_CONFIG/tiling_engine"
 fi
 
+# First Orbit login: keep phone/external Bluetooth audio from routing into
+# this PC by default. Later choices in Orbit Settings are kept.
+WP_BT_CONF=${XDG_CONFIG_HOME:-$HOME/.config}/wireplumber/wireplumber.conf.d/52-orbit-bluetooth-audio.conf
+if [ ! -e "$WP_BT_CONF" ]; then
+    mkdir -p "$(dirname "$WP_BT_CONF")" && cat >"$WP_BT_CONF" <<'EOF'
+# Managed by Orbit Settings: keep phone/external audio from routing into this
+# PC by default. Headphones and speakers still work (a2dp_source, hfp_ag,
+# hsp_ag); receiving audio from a phone (a2dp_sink, hfp_hf, hsp_hs) is off.
+monitor.bluez.properties = {
+  bluez5.roles = [ a2dp_source hfp_ag hsp_ag ]
+}
+EOF
+fi
+
 # start-cosmic copies this environment into the systemd user manager, which
 # outlives the session. Put the old values back on logout so a later normal
 # COSMIC login doesn't pick up Orbit's binaries.

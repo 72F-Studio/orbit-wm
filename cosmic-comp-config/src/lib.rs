@@ -108,6 +108,83 @@ pub enum CenteringPolicy {
     OnOverflow,
 }
 
+/// Orbit: a screen corner that opens the strip overview.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum HotCorner {
+    #[default]
+    Off,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+/// Orbit: the ends of the strip position bar.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
+pub enum IndicatorShape {
+    /// Fully rounded ends.
+    #[default]
+    Pill,
+    /// Square ends.
+    Square,
+}
+
+/// Orbit: how the strip position bar looks.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct IndicatorStyle {
+    pub shape: IndicatorShape,
+    /// Draw the dim track the thumb slides along. Off leaves only the thumb.
+    pub track: bool,
+    /// Thickness in logical pixels.
+    pub height: u8,
+    /// Length of the track as a fraction of the screen's usable width,
+    /// centred.
+    pub width: f64,
+    /// Gap between the bar and the bottom of the usable area, in logical
+    /// pixels.
+    pub offset: u8,
+}
+
+impl IndicatorStyle {
+    pub const HEIGHT_RANGE: (u8, u8) = (2, 12);
+    pub const WIDTH_RANGE: (f64, f64) = (0.1, 1.0);
+    pub const OFFSET_RANGE: (u8, u8) = (0, 48);
+
+    /// Every value made safe to use even if the stored one is bad.
+    pub fn clamped(&self) -> Self {
+        let d = Self::default();
+        Self {
+            shape: self.shape,
+            track: self.track,
+            height: self
+                .height
+                .clamp(Self::HEIGHT_RANGE.0, Self::HEIGHT_RANGE.1),
+            width: if self.width.is_finite() {
+                self.width.clamp(Self::WIDTH_RANGE.0, Self::WIDTH_RANGE.1)
+            } else {
+                d.width
+            },
+            offset: self
+                .offset
+                .clamp(Self::OFFSET_RANGE.0, Self::OFFSET_RANGE.1),
+        }
+    }
+}
+
+impl Default for IndicatorStyle {
+    fn default() -> Self {
+        // The look the bar had before it could be styled.
+        Self {
+            shape: IndicatorShape::Pill,
+            track: true,
+            height: 4,
+            width: 1.0,
+            offset: 8,
+        }
+    }
+}
+
 /// Orbit: where a newly opened window's column goes in the strip.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, Deserialize, Serialize)]
 pub enum NewWindowPosition {
@@ -128,6 +205,29 @@ pub struct WidthRule {
     pub width: f64,
 }
 
+/// Orbit: give windows of one app their own opacity on Scrolling workspaces.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+pub struct OpacityRule {
+    /// Matches the window's app ID exactly, ignoring case (for example
+    /// `Claude` or `mpv`).
+    pub app_id: String,
+    /// Opacity for that app's windows, used instead of `window_opacity`.
+    pub opacity: f64,
+}
+
+/// Orbit: what the strip does once a pan has moved focus to another window
+/// and the fingers are lifted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize, Serialize)]
+pub enum ScrollFocusSettle {
+    /// Leave the strip where the pan left it.
+    #[default]
+    Stay,
+    /// Scroll just enough to show the newly focused window in full.
+    Reveal,
+    /// Centre the newly focused window.
+    Center,
+}
+
 /// Orbit: settings for the Scrolling tiling engine.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
@@ -141,8 +241,32 @@ pub struct ScrollingConfig {
     /// How much of a window's width must be on screen before a pan focuses
     /// it, as a fraction. Clamped to `0.1..=1.0` when used.
     pub focus_scroll_threshold: f64,
+    /// What the strip does after a pan has moved focus, once the fingers are
+    /// lifted.
+    pub scroll_focus_settle: ScrollFocusSettle,
+    /// After a three-finger swipe, keep the strip moving with the speed the
+    /// fingers had, slowing to a stop.
+    pub swipe_glide: bool,
+    /// Where a glide stops, line the nearest column up with the screen edge
+    /// (or centre it, when centering is Always).
+    pub swipe_snap: bool,
+    /// Push the pointer into this corner to open the strip overview.
+    pub hot_corner: HotCorner,
+    /// Pulse the focused window's outline after a jump (by number, from the
+    /// overview, to the first or last column).
+    pub focus_flash: bool,
+    /// Three fingers up open the strip overview; down close it.
+    pub swipe_overview: bool,
     /// Blur the wallpaper and desktop icons behind scrolling workspaces.
     pub backdrop_blur: bool,
+    /// How strongly the backdrop is blurred, from `MIN_BLUR_STRENGTH` (soft,
+    /// shapes still readable) to `MAX_BLUR_STRENGTH` (a smooth wash).
+    pub backdrop_blur_strength: u8,
+    /// Opacity of tiled windows fully on screen on a Scrolling workspace,
+    /// the focused one included. Below 1.0 the blurred backdrop shows
+    /// through. Partly off-screen windows ignore it and use
+    /// `offscreen_opacity` alone.
+    pub window_opacity: f64,
     /// How the strip scrolls when focus moves.
     pub centering: CenteringPolicy,
     /// Centre the column when a workspace has only one.
@@ -154,8 +278,12 @@ pub struct ScrollingConfig {
     /// Show a thin bar at the bottom of the screen marking which part of the
     /// strip is visible, when the strip is wider than the screen.
     pub position_indicator: bool,
+    /// Shape, size and placement of the position bar.
+    pub indicator_style: IndicatorStyle,
     /// Per-app widths for new windows, checked before `new_column_width`.
     pub width_rules: Vec<WidthRule>,
+    /// Per-app opacity, checked before `window_opacity`.
+    pub opacity_rules: Vec<OpacityRule>,
 }
 
 impl ScrollingConfig {
@@ -163,6 +291,28 @@ impl ScrollingConfig {
     pub const MIN_COLUMN_WIDTH: f64 = 0.25;
     /// Width presets offered for new windows.
     pub const NEW_COLUMN_WIDTH_PRESETS: [f64; 4] = [0.25, 0.5, 0.75, 0.9];
+    /// Softest backdrop blur.
+    pub const MIN_BLUR_STRENGTH: u8 = 1;
+    /// Strongest backdrop blur the blur shader supports.
+    pub const MAX_BLUR_STRENGTH: u8 = 14;
+    /// Lowest window opacity allowed. Below this text gets hard to read even
+    /// over a heavy blur.
+    pub const MIN_WINDOW_OPACITY: f64 = 0.3;
+
+    /// `backdrop_blur_strength`, made safe to use even if the stored value is bad.
+    pub fn clamped_backdrop_blur_strength(&self) -> u8 {
+        self.backdrop_blur_strength
+            .clamp(Self::MIN_BLUR_STRENGTH, Self::MAX_BLUR_STRENGTH)
+    }
+
+    /// `window_opacity`, made safe to use even if the stored value is bad.
+    pub fn clamped_window_opacity(&self) -> f64 {
+        if self.window_opacity.is_finite() {
+            self.window_opacity.clamp(Self::MIN_WINDOW_OPACITY, 1.0)
+        } else {
+            1.0
+        }
+    }
 
     /// `new_column_width`, made safe to use even if the stored value is bad.
     pub fn clamped_new_column_width(&self) -> f64 {
@@ -180,6 +330,17 @@ impl ScrollingConfig {
         } else {
             1.0
         }
+    }
+
+    /// The opacity on-screen windows of `app_id` should have: the first
+    /// matching opacity rule, otherwise `window_opacity`. Always clamped.
+    pub fn window_opacity_for(&self, app_id: &str) -> f64 {
+        self.opacity_rules
+            .iter()
+            .find(|rule| !rule.app_id.is_empty() && rule.app_id.eq_ignore_ascii_case(app_id))
+            .filter(|rule| rule.opacity.is_finite())
+            .map(|rule| rule.opacity.clamp(Self::MIN_WINDOW_OPACITY, 1.0))
+            .unwrap_or_else(|| self.clamped_window_opacity())
     }
 
     /// The width a new window of `app_id` should open with.
@@ -208,13 +369,199 @@ impl Default for ScrollingConfig {
             new_column_width: 0.5,
             focus_follows_scroll: false,
             focus_scroll_threshold: 0.6,
+            scroll_focus_settle: ScrollFocusSettle::Stay,
+            swipe_glide: true,
+            swipe_snap: true,
+            hot_corner: HotCorner::Off,
+            focus_flash: true,
+            swipe_overview: true,
             backdrop_blur: true,
+            backdrop_blur_strength: 12,
+            window_opacity: 1.0,
             centering: CenteringPolicy::Lazy,
             center_single_column: false,
             new_window_position: NewWindowPosition::AfterFocused,
             offscreen_opacity: 1.0,
             position_indicator: true,
+            indicator_style: IndicatorStyle::default(),
             width_rules: Vec::new(),
+            opacity_rules: Vec::new(),
+        }
+    }
+}
+
+/// Orbit: draw blurred panels, menus and apps as liquid glass. The backdrop
+/// bends near their edges, the colours split a little where it bends, and a
+/// lit stroke runs along the rim. The full-screen Scrolling backdrop stays
+/// flat.
+///
+/// Every range below was checked by eye with the other values at their ends
+/// too. Wider ones smear lines from outside the surface, fringe in rainbows or
+/// turn the stroke into a painted frame.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct LiquidGlassConfig {
+    pub enabled: bool,
+    /// Width of the bending band along the edge, in logical pixels.
+    pub bezel: f64,
+    /// How far the backdrop is pulled at the very edge, in logical pixels.
+    pub refraction: f64,
+    /// How far red and blue split from green where the glass bends.
+    pub chromatic: f64,
+    /// Blur behind glass surfaces, on the same 1 to 14 scale as the Scrolling
+    /// backdrop. 0 is clear glass. Replaces the theme's frosted strength for
+    /// those surfaces while glass is on.
+    pub blur: u8,
+    /// Shapes the bend: below 1 spreads it wider and softer, above 1 keeps it
+    /// tight to the edge.
+    pub falloff: f64,
+    /// Colour boost of what shows through. 1 leaves it as is.
+    pub saturation: f64,
+    /// Lightens (above 0) or darkens (below 0) what shows through.
+    pub brightness: f64,
+    /// Contrast of what shows through. 1 leaves it as is.
+    pub contrast: f64,
+    /// Fine noise over the glass, which hides banding in soft gradients.
+    pub grain: f64,
+    /// Brightness of the lit stroke. 0 turns it off.
+    pub rim: f64,
+    /// Width of the stroke, in logical pixels.
+    pub stroke_width: f64,
+    /// Where the light comes from, in degrees from straight up. Negative is
+    /// from the left.
+    pub light_angle: f64,
+    /// Soft glow just inside the lit edge.
+    pub sheen: f64,
+    /// Highlight on the edge facing away from the light.
+    pub glint: f64,
+    /// Windows that get glass behind them whether or not they ask for blur,
+    /// drawn at the rule's opacity so the glass shows through. Works with
+    /// glass off too, as plain frosted blur.
+    pub force_rules: Vec<ForceGlassRule>,
+    /// Forced glass covers the title bar COSMIC draws for a window too, as
+    /// one pane with the window.
+    pub force_title_bars: bool,
+    /// Force rules apply only while glass is on. Off, they give plain frosted
+    /// blur when glass is off.
+    pub force_only_with_glass: bool,
+}
+
+/// Orbit: glass behind every window of one app.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct ForceGlassRule {
+    /// The app's ID, matched without regard to case. `*` matches every window
+    /// that has no rule of its own.
+    pub app_id: String,
+    /// Opacity of the app's windows. Clamped to
+    /// `LiquidGlassConfig::FORCE_OPACITY_RANGE` when used.
+    pub opacity: f64,
+}
+
+impl Default for ForceGlassRule {
+    fn default() -> Self {
+        Self {
+            app_id: String::new(),
+            opacity: 0.85,
+        }
+    }
+}
+
+impl LiquidGlassConfig {
+    pub const BEZEL_RANGE: (f64, f64) = (6.0, 36.0);
+    pub const REFRACTION_RANGE: (f64, f64) = (0.0, 30.0);
+    pub const CHROMATIC_RANGE: (f64, f64) = (0.0, 0.08);
+    pub const MAX_BLUR: u8 = 8;
+    pub const FALLOFF_RANGE: (f64, f64) = (0.5, 2.0);
+    pub const SATURATION_RANGE: (f64, f64) = (1.0, 1.5);
+    pub const BRIGHTNESS_RANGE: (f64, f64) = (-0.2, 0.2);
+    pub const CONTRAST_RANGE: (f64, f64) = (0.8, 1.3);
+    pub const GRAIN_RANGE: (f64, f64) = (0.0, 0.06);
+    pub const RIM_RANGE: (f64, f64) = (0.0, 1.0);
+    pub const STROKE_WIDTH_RANGE: (f64, f64) = (0.6, 2.5);
+    pub const LIGHT_ANGLE_RANGE: (f64, f64) = (-60.0, 60.0);
+    pub const SHEEN_RANGE: (f64, f64) = (0.0, 1.0);
+    pub const GLINT_RANGE: (f64, f64) = (0.0, 0.7);
+    /// Below this, text in a forced window gets hard to read.
+    pub const FORCE_OPACITY_RANGE: (f64, f64) = (0.3, 1.0);
+    /// The app ID that matches every window without a rule of its own.
+    pub const ALL_WINDOWS: &'static str = "*";
+
+    /// Every value made safe to use even if the stored one is bad.
+    pub fn clamped(&self) -> Self {
+        let d = Self::default();
+        let fix = |value: f64, fallback: f64, (min, max): (f64, f64)| {
+            if value.is_finite() {
+                value.clamp(min, max)
+            } else {
+                fallback
+            }
+        };
+        Self {
+            enabled: self.enabled,
+            bezel: fix(self.bezel, d.bezel, Self::BEZEL_RANGE),
+            refraction: fix(self.refraction, d.refraction, Self::REFRACTION_RANGE),
+            chromatic: fix(self.chromatic, d.chromatic, Self::CHROMATIC_RANGE),
+            blur: self.blur.min(Self::MAX_BLUR),
+            falloff: fix(self.falloff, d.falloff, Self::FALLOFF_RANGE),
+            saturation: fix(self.saturation, d.saturation, Self::SATURATION_RANGE),
+            brightness: fix(self.brightness, d.brightness, Self::BRIGHTNESS_RANGE),
+            contrast: fix(self.contrast, d.contrast, Self::CONTRAST_RANGE),
+            grain: fix(self.grain, d.grain, Self::GRAIN_RANGE),
+            rim: fix(self.rim, d.rim, Self::RIM_RANGE),
+            stroke_width: fix(self.stroke_width, d.stroke_width, Self::STROKE_WIDTH_RANGE),
+            light_angle: fix(self.light_angle, d.light_angle, Self::LIGHT_ANGLE_RANGE),
+            sheen: fix(self.sheen, d.sheen, Self::SHEEN_RANGE),
+            glint: fix(self.glint, d.glint, Self::GLINT_RANGE),
+            force_rules: self
+                .force_rules
+                .iter()
+                .filter(|rule| !rule.app_id.trim().is_empty())
+                .map(|rule| ForceGlassRule {
+                    app_id: rule.app_id.trim().to_string(),
+                    opacity: fix(rule.opacity, 0.85, Self::FORCE_OPACITY_RANGE),
+                })
+                .collect(),
+            force_title_bars: self.force_title_bars,
+            force_only_with_glass: self.force_only_with_glass,
+        }
+    }
+
+    /// Opacity for a window of `app_id` if a force rule covers it. An app's
+    /// own rule wins over `*`.
+    pub fn force_opacity(&self, app_id: &str) -> Option<f64> {
+        let rules = &self.force_rules;
+        rules
+            .iter()
+            .find(|rule| {
+                rule.app_id != Self::ALL_WINDOWS && rule.app_id.eq_ignore_ascii_case(app_id)
+            })
+            .or_else(|| rules.iter().find(|rule| rule.app_id == Self::ALL_WINDOWS))
+            .map(|rule| rule.opacity)
+    }
+}
+
+impl Default for LiquidGlassConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            bezel: 20.0,
+            refraction: 16.0,
+            chromatic: 0.04,
+            blur: 2,
+            falloff: 1.0,
+            saturation: 1.15,
+            brightness: 0.0,
+            contrast: 1.0,
+            grain: 0.02,
+            rim: 0.6,
+            stroke_width: 1.4,
+            light_angle: -35.0,
+            sheen: 0.35,
+            glint: 0.45,
+            force_rules: Vec::new(),
+            force_title_bars: true,
+            force_only_with_glass: false,
         }
     }
 }
@@ -236,6 +583,9 @@ pub struct CosmicCompConfig {
     pub tiling_engine: TilingEngine,
     /// Orbit: Scrolling engine settings
     pub scrolling: ScrollingConfig,
+    /// Orbit: liquid glass on blurred surfaces. A key of its own, so tools
+    /// that rewrite `scrolling` can't switch it off.
+    pub liquid_glass: LiquidGlassConfig,
     /// Determines the behavior of the autotile variable
     /// If set to Global, autotile applies to all windows in all workspaces
     /// If set to PerWorkspace, autotile only applies to new windows, and new workspaces
@@ -290,6 +640,7 @@ impl Default for CosmicCompConfig {
             autotile: Default::default(),
             tiling_engine: Default::default(),
             scrolling: Default::default(),
+            liquid_glass: Default::default(),
             autotile_behavior: Default::default(),
             active_hint: true,
             focus_follows_cursor: false,
@@ -605,6 +956,34 @@ mod tests {
     use workspace::WorkspaceLayout;
 
     #[test]
+    fn force_rules_prefer_the_app_over_all_windows() {
+        let config: LiquidGlassConfig = ron::from_str(
+            r#"(force_rules: [(app_id: "*", opacity: 0.9), (app_id: "org.gnome.Nautilus", opacity: 0.05), (app_id: "  ", opacity: 0.5)])"#,
+        )
+        .unwrap();
+        let clamped = config.clamped();
+        assert_eq!(clamped.force_rules.len(), 2);
+        assert_eq!(clamped.force_opacity("org.gnome.nautilus"), Some(0.3));
+        assert_eq!(clamped.force_opacity("firefox"), Some(0.9));
+        assert_eq!(LiquidGlassConfig::default().force_opacity("firefox"), None);
+        assert!(clamped.force_title_bars);
+        assert!(!clamped.force_only_with_glass);
+    }
+
+    #[test]
+    fn liquid_glass_reads_partial_ron_and_clamps() {
+        let config: LiquidGlassConfig =
+            ron::from_str("(enabled: true, refraction: 900.0, rim: NaN, blur: 200)").unwrap();
+        let clamped = config.clamped();
+        assert!(clamped.enabled);
+        assert_eq!(clamped.refraction, LiquidGlassConfig::REFRACTION_RANGE.1);
+        assert_eq!(clamped.rim, LiquidGlassConfig::default().rim);
+        assert_eq!(clamped.bezel, LiquidGlassConfig::default().bezel);
+        assert_eq!(clamped.blur, LiquidGlassConfig::MAX_BLUR);
+        assert!(!LiquidGlassConfig::default().enabled);
+    }
+
+    #[test]
     fn scrolling_config_clamps_bad_values() {
         let mut config = ScrollingConfig {
             new_column_width: 0.1,
@@ -667,6 +1046,47 @@ mod tests {
         assert_eq!(config.new_column_width, 0.9);
         assert!(config.backdrop_blur);
         assert!(!config.focus_follows_scroll);
+        assert_eq!(config.backdrop_blur_strength, 12);
+        assert_eq!(config.window_opacity, 1.0);
+    }
+
+    #[test]
+    fn opacity_rules_override_the_global_opacity() {
+        let config: ScrollingConfig = ron::from_str(
+            "(window_opacity: 0.85, opacity_rules: [(app_id: \"mpv\", opacity: 1.0), (app_id: \"Claude\", opacity: 0.1)])",
+        )
+        .unwrap();
+        assert_eq!(config.window_opacity_for("MPV"), 1.0);
+        assert_eq!(
+            config.window_opacity_for("claude"),
+            ScrollingConfig::MIN_WINDOW_OPACITY
+        );
+        assert_eq!(config.window_opacity_for("firefox"), 0.85);
+        assert_eq!(config.window_opacity_for(""), 0.85);
+    }
+
+    #[test]
+    fn blur_strength_and_window_opacity_are_clamped() {
+        let config: ScrollingConfig =
+            ron::from_str("(backdrop_blur_strength: 200, window_opacity: 0.05)").unwrap();
+        assert_eq!(
+            config.clamped_backdrop_blur_strength(),
+            ScrollingConfig::MAX_BLUR_STRENGTH
+        );
+        assert_eq!(
+            config.clamped_window_opacity(),
+            ScrollingConfig::MIN_WINDOW_OPACITY
+        );
+        let config = ScrollingConfig {
+            backdrop_blur_strength: 0,
+            window_opacity: f64::NAN,
+            ..Default::default()
+        };
+        assert_eq!(
+            config.clamped_backdrop_blur_strength(),
+            ScrollingConfig::MIN_BLUR_STRENGTH
+        );
+        assert_eq!(config.clamped_window_opacity(), 1.0);
     }
 
     #[test]
@@ -762,5 +1182,17 @@ mod tests {
             TilingEngine::Classic.effective_workspace_layout(configured),
             configured
         );
+    }
+
+    #[test]
+    fn indicator_style_reads_partial_ron_and_clamps() {
+        let config: ScrollingConfig =
+            ron::from_str("(indicator_style: (height: 99, width: 0.0, shape: Square))").unwrap();
+        let style = config.indicator_style.clamped();
+        assert_eq!(style.height, IndicatorStyle::HEIGHT_RANGE.1);
+        assert_eq!(style.width, IndicatorStyle::WIDTH_RANGE.0);
+        assert_eq!(style.shape, IndicatorShape::Square);
+        assert!(style.track);
+        assert_eq!(style.offset, 8);
     }
 }

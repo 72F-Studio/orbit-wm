@@ -121,6 +121,7 @@ section (click it to open):
 | New window width | Column width for newly opened windows: 25%, 50%, 75%, 90% or a custom 25–100% | 50% |
 | Focus the window you scroll to | A touchpad pan focuses the window it scrolls into, once enough of it is on screen | Off |
 | Once this much of it is on screen | How much of that window must be visible first | 60% |
+| When you lift your fingers | After a pan has moved focus: leave the view where it is, scroll just enough to show the whole window, or centre it | Stay where it is |
 | Blur the desktop behind windows | Blurs the wallpaper and desktop icons behind a scrolling workspace | On |
 | When focus moves | Scroll as needed, always centre the focused column, or centre it only if it was hidden | Scroll as needed |
 | New windows open | Next to the focused window, or at the end of the strip | Next to focused |
@@ -192,6 +193,7 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-I09 | Adding the login screen files failed (often a cancelled password) |
 | ORB-I10 | The installer was run as root                                 |
 | ORB-I11 | `--destdir` isn't an absolute path                            |
+| ORB-I12 | The applets' `Cargo.lock` couldn't be backed up before building |
 | ORB-W01 | Orbit and the installed COSMIC are different versions          |
 | ORB-W02 | The `orbit-applets` checkout wasn't found; COSMIC's applet is used |
 | ORB-S01 | Orbit's compositor isn't installed; normal COSMIC was started  |

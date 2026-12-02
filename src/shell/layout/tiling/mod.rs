@@ -2213,6 +2213,37 @@ impl TilingLayout {
         Some(mapped)
     }
 
+    /// Orbit: when a pan that moved focus ends, bring the focused window
+    /// fully on screen, or centre it. Animated like a keyboard focus change.
+    /// Orbit: animate the strip on by `throw` pixels after a released swipe.
+    pub fn glide_scrolling_viewport(&mut self, throw: f64, snap: bool, center: bool) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling {
+            return false;
+        }
+        if !self.scrolling.glide(throw, snap, center) {
+            return false;
+        }
+        let gaps = self.gaps();
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        let blocker = self.update_positions_for(&mut tree, gaps);
+        self.push_scrolling_animation(tree, blocker);
+        true
+    }
+
+    pub fn settle_scroll_focus(&mut self, center: bool) -> bool {
+        if self.tiling_engine != TilingEngine::Scrolling {
+            return false;
+        }
+        if !self.scrolling.settle_scroll_focus(center) {
+            return false;
+        }
+        let gaps = self.gaps();
+        let mut tree = self.queue.trees.back().unwrap().0.copy_clone();
+        let blocker = self.update_positions_for(&mut tree, gaps);
+        self.push_scrolling_animation(tree, blocker);
+        true
+    }
+
     /// Pan Scrolling geometry immediately. This changes only the virtual
     /// viewport; focus, tile order, and window sizes remain untouched.
     pub fn pan_scrolling_viewport(&mut self, delta_x: f64) -> bool {
@@ -6454,14 +6485,21 @@ fn render_new_tree_popups<R>(
     );
 }
 
-/// Orbit: opacity factor for a scrolling window at `geo`. Windows that reach
-/// past the left or right edge of `zone` get the off-screen opacity.
-fn offscreen_alpha(geo: &Rectangle<i32, Local>, zone: &Rectangle<i32, Local>) -> f32 {
+/// Orbit: opacity factor for a scrolling window at `geo`. Windows fully
+/// inside `zone` get their app's opacity rule or the window opacity, so the
+/// blurred backdrop shows through. Windows that reach past the left or right
+/// edge skip that and only get the off-screen opacity (1.0 when dimming is off).
+fn scrolling_alpha(
+    mapped: &CosmicMapped,
+    geo: &Rectangle<i32, Local>,
+    zone: &Rectangle<i32, Local>,
+) -> f32 {
+    use crate::backend::render::scrolling_backdrop::{offscreen_opacity, window_opacity};
     let off_screen = geo.loc.x < zone.loc.x || geo.loc.x + geo.size.w > zone.loc.x + zone.size.w;
     if off_screen {
-        crate::backend::render::scrolling_backdrop::offscreen_opacity()
+        offscreen_opacity()
     } else {
-        1.0
+        window_opacity(|| mapped.active_window().app_id())
     }
 }
 
@@ -6797,9 +6835,10 @@ fn render_new_tree_windows<R>(
             if let Data::Mapped { mapped, .. } = data {
                 let committed_geometry = mapped.geometry();
                 let elem_geometry = committed_geometry.to_physical_precise_round(output_scale);
-                // Orbit: dim scrolling windows that are partly off screen.
+                // Orbit: window opacity for on-screen scrolling windows,
+                // off-screen dimming for the rest.
                 let alpha = if is_scrolling && !is_overview {
-                    alpha * offscreen_alpha(&geo, &non_exclusive_zone)
+                    alpha * scrolling_alpha(mapped, &geo, &non_exclusive_zone)
                 } else {
                     alpha
                 };

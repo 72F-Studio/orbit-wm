@@ -1,7 +1,9 @@
 use crate::{
     backend::render::{
         element::AsGlowRenderer,
-        wayland::{SurfaceRenderElement, push_render_elements_from_surface_tree},
+        wayland::{
+            SurfaceRenderElement, blur_effect::BlurElement, push_render_elements_from_surface_tree,
+        },
     },
     shell::focus::target::PointerFocusTarget,
     wayland::handlers::{
@@ -926,6 +928,7 @@ impl CosmicSurface {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn push_render_elements<R>(
         &self,
         renderer: &mut R,
@@ -943,49 +946,117 @@ impl CosmicSurface {
         R: Renderer + ImportAll + AsGlowRenderer,
         R::TextureId: Clone + 'static,
     {
+        self.push_render_elements_with_force(
+            renderer,
+            location,
+            scale,
+            alpha,
+            scanout_override,
+            scanout_node,
+            should_clip,
+            radii,
+            blur_strength,
+            true,
+            push_above,
+            push_below,
+        )
+    }
+
+    /// Orbit: like `push_render_elements`. `apply_force_rules` false skips
+    /// force rules entirely, for a caller that already drew forced glass over
+    /// the whole window (title bar included) and set the opacity itself.
+    #[allow(clippy::too_many_arguments)]
+    pub fn push_render_elements_with_force<R>(
+        &self,
+        renderer: &mut R,
+        location: Point<i32, Physical>,
+        scale: Scale<f64>,
+        alpha: f32,
+        scanout_override: Option<bool>,
+        scanout_node: Option<DrmNode>,
+        should_clip: bool,
+        radii: [u8; 4],
+        blur_strength: usize,
+        apply_force_rules: bool,
+        push_above: &mut dyn FnMut(SurfaceRenderElement<R>),
+        push_below: Option<&mut dyn FnMut(SurfaceRenderElement<R>)>,
+    ) where
+        R: Renderer + ImportAll + AsGlowRenderer,
+        R::TextureId: Clone + 'static,
+    {
         let mut geometry = self.0.geometry().to_f64();
         geometry.loc += location.to_f64().to_logical(scale);
 
-        match self.0.underlying_surface() {
-            WindowSurface::Wayland(toplevel) => {
-                let surface = toplevel.wl_surface();
-
-                push_render_elements_from_surface_tree(
-                    renderer,
-                    surface,
-                    location,
-                    geometry,
-                    scale,
-                    alpha,
-                    should_clip,
-                    radii,
-                    None,
-                    blur_strength,
-                    scanout_kind_eval(scanout_override, scanout_node, alpha),
-                    push_above,
-                    push_below,
-                )
-            }
+        let surface = match self.0.underlying_surface() {
+            WindowSurface::Wayland(toplevel) => toplevel.wl_surface().clone(),
             WindowSurface::X11(surface) => {
                 let Some(surface) = surface.wl_surface() else {
                     return;
                 };
+                surface
+            }
+        };
 
-                push_render_elements_from_surface_tree(
+        // Orbit: force rules put glass behind windows that don't ask for blur,
+        // and draw the window at the rule's opacity so the glass shows. A
+        // window that already asks for blur keeps its own and only gets the
+        // opacity.
+        let forced = apply_force_rules
+            .then(|| crate::backend::render::wayland::blur_effect::force_opacity(|| self.app_id()))
+            .flatten();
+        let alpha = forced.map_or(alpha, |opacity| alpha * opacity);
+        let mut forced_blur = forced
+            .filter(|_| {
+                !with_states(&surface, |states| {
+                    states
+                        .cached_state
+                        .get::<ComputedBlurRegionCachedState>()
+                        .current()
+                        .blur_region
+                        .is_some()
+                })
+            })
+            .and_then(|_| {
+                BlurElement::forced(
                     renderer,
-                    &surface,
-                    location,
+                    self.user_data(),
                     geometry,
-                    scale,
-                    alpha,
-                    should_clip,
+                    scale.x,
                     radii,
-                    None,
                     blur_strength,
-                    scanout_kind_eval(scanout_override, scanout_node, alpha),
-                    push_above,
-                    push_below,
                 )
+                .inspect_err(|err| tracing::warn!(?err, "Failed to build forced glass"))
+                .ok()
+                .flatten()
+            });
+        // The stroke goes above the window, the glass below everything of it.
+        if let Some(rim) = forced_blur.as_mut().and_then(|blur| blur.take_rim()) {
+            push_above(rim.into());
+        }
+
+        let mut push_below = push_below;
+        push_render_elements_from_surface_tree(
+            renderer,
+            &surface,
+            location,
+            geometry,
+            scale,
+            alpha,
+            should_clip,
+            radii,
+            None,
+            blur_strength,
+            scanout_kind_eval(scanout_override, scanout_node, alpha),
+            push_above,
+            push_below
+                .as_mut()
+                .map(|push| &mut **push as &mut dyn FnMut(SurfaceRenderElement<R>)),
+        );
+
+        if let Some(blur) = forced_blur {
+            match push_below {
+                Some(push) => push(blur.into()),
+                None => push_above(blur.into()),
             }
         }
     }

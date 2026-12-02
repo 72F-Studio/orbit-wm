@@ -1,6 +1,8 @@
 use std::{
     borrow::{Borrow, BorrowMut},
-    sync::{LazyLock, Mutex},
+    cell::RefCell,
+    collections::HashMap,
+    sync::{LazyLock, Mutex, RwLock},
 };
 
 use glam::{Affine2, Mat3, Vec2};
@@ -10,11 +12,12 @@ use smithay::{
         renderer::{
             Bind, BlitFrame, Color32F, ContextId, Frame, FrameContext, ImportAll, Offscreen,
             Renderer, Texture, TextureFilter,
-            element::{Element, Id, Kind, RenderElement},
+            element::{Element, Id, Kind, RenderElement, UnderlyingStorage},
             gles::{
-                GlesError, GlesFrame, GlesRenderer, GlesTexProgram, GlesTexture, Uniform,
-                UniformName, UniformType, UniformValue, ffi,
+                GlesError, GlesFrame, GlesPixelProgram, GlesRenderer, GlesTexProgram, GlesTexture,
+                Uniform, UniformName, UniformType, UniformValue, element::PixelShaderElement, ffi,
             },
+            glow::GlowRenderer,
             sync::SyncPoint,
             utils::{CommitCounter, DamageSet},
         },
@@ -33,6 +36,283 @@ use crate::{
 
 pub static BLUR_DOWNSAMPLE_SHADER: &str = include_str!("../shaders/blur_downsample.frag");
 pub static BLUR_UPSAMPLE_SHADER: &str = include_str!("../shaders/blur_upsample.frag");
+pub static LIQUID_GLASS_SHADER: &str = include_str!("../shaders/liquid_glass.frag");
+pub static LIQUID_GLASS_RIM_SHADER: &str = include_str!("../shaders/liquid_glass_rim.frag");
+
+/// Orbit: draws blurred surfaces as liquid glass instead of flat frost.
+pub struct LiquidGlassShader(pub GlesTexProgram);
+
+impl LiquidGlassShader {
+    pub fn get<R: AsGlowRenderer>(renderer: &R) -> GlesTexProgram {
+        Borrow::<GlesRenderer>::borrow(renderer.glow_renderer())
+            .egl_context()
+            .user_data()
+            .get::<LiquidGlassShader>()
+            .expect("Custom Shaders not initialized")
+            .0
+            .clone()
+    }
+}
+
+/// How far past a glass surface the backdrop is captured, in logical pixels.
+/// Covers the largest refraction pull the config allows.
+const GLASS_MARGIN: f64 = 32.0;
+
+/// Orbit: draws the lit stroke of liquid glass, above the surface.
+pub struct LiquidGlassRimShader(pub GlesPixelProgram);
+
+impl LiquidGlassRimShader {
+    pub fn get<R: AsGlowRenderer>(renderer: &R) -> GlesPixelProgram {
+        Borrow::<GlesRenderer>::borrow(renderer.glow_renderer())
+            .egl_context()
+            .user_data()
+            .get::<LiquidGlassRimShader>()
+            .expect("Custom Shaders not initialized")
+            .0
+            .clone()
+    }
+}
+
+/// Liquid glass values the shaders take, already clamped.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct GlassParams {
+    bezel: f32,
+    refraction: f32,
+    chromatic: f32,
+    /// Replaces the caller's blur strength. 0 is clear glass.
+    blur: usize,
+    falloff: f32,
+    saturation: f32,
+    brightness: f32,
+    contrast: f32,
+    grain: f32,
+    rim: f32,
+    stroke_width: f32,
+    /// Radians from straight up.
+    light_angle: f32,
+    sheen: f32,
+    glint: f32,
+}
+
+/// Follows the `liquid_glass` key. `None` while it is off.
+static LIQUID_GLASS: RwLock<Option<GlassParams>> = RwLock::new(None);
+
+/// Follows the `liquid_glass` key's force rules, which apply with glass off
+/// too.
+static FORCE_RULES: LazyLock<RwLock<cosmic_comp_config::LiquidGlassConfig>> =
+    LazyLock::new(Default::default);
+
+/// Opacity for a window of the app whose ID `app_id` returns, if a force rule
+/// covers it. `app_id` is only called when there are rules.
+pub fn force_opacity(app_id: impl FnOnce() -> String) -> Option<f32> {
+    let rules = FORCE_RULES.read().unwrap();
+    if rules.force_rules.is_empty()
+        || (rules.force_only_with_glass && LIQUID_GLASS.read().unwrap().is_none())
+    {
+        return None;
+    }
+    rules.force_opacity(&app_id()).map(|o| o as f32)
+}
+
+/// Whether forced glass covers a window's COSMIC title bar too.
+pub fn force_title_bars() -> bool {
+    FORCE_RULES.read().unwrap().force_title_bars
+}
+
+/// Blur state for glass the compositor forces behind a window, kept apart
+/// from any blur the window asks for itself.
+#[derive(Default)]
+pub struct ForcedBlurState(Mutex<BlurState>);
+
+/// Apply the `liquid_glass` settings to every blurred surface.
+pub fn set_liquid_glass(config: &cosmic_comp_config::LiquidGlassConfig) {
+    let c = config.clamped();
+    *FORCE_RULES.write().unwrap() = c.clone();
+    *LIQUID_GLASS.write().unwrap() = c.enabled.then_some(GlassParams {
+        bezel: c.bezel as f32,
+        refraction: c.refraction as f32,
+        chromatic: c.chromatic as f32,
+        blur: c.blur as usize,
+        falloff: c.falloff as f32,
+        saturation: c.saturation as f32,
+        brightness: c.brightness as f32,
+        contrast: c.contrast as f32,
+        grain: c.grain as f32,
+        rim: c.rim as f32,
+        stroke_width: c.stroke_width as f32,
+        light_angle: c.light_angle.to_radians() as f32,
+        sheen: c.sheen as f32,
+        glint: c.glint as f32,
+    });
+}
+
+/// The glass outline for a surface's blur region: the bounds of the region's
+/// parts that fall on the surface, and a region covering exactly that.
+/// `None` when nothing of the region is on the surface.
+fn glass_shape(
+    geometry: Rectangle<f64, Logical>,
+    region: &[Rectangle<i32, Logical>],
+) -> Option<(Rectangle<f64, Logical>, Vec<Rectangle<i32, Logical>>)> {
+    let surface = Rectangle::from_size(geometry.size.to_i32_round());
+    let bounds = region
+        .iter()
+        .filter_map(|rect| rect.intersection(surface))
+        .filter(|rect| rect.size.w > 0 && rect.size.h > 0)
+        .reduce(|a, b| a.merge(b))?;
+    let glass = Rectangle::new(geometry.loc + bounds.loc.to_f64(), bounds.size.to_f64());
+    Some((glass, vec![Rectangle::from_size(bounds.size)]))
+}
+
+/// What a stroke element was built from. A change rebuilds its uniforms.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct RimKey {
+    area: Rectangle<i32, Logical>,
+    radii: [u8; 4],
+    glass: GlassParams,
+}
+
+/// Stroke elements by the blur state they belong to, so each keeps its id and
+/// only damages when it actually changes. Entries unused for a while are
+/// dropped with their surfaces.
+#[derive(Default)]
+struct RimCache {
+    calls: u64,
+    entries: HashMap<Id, (RimKey, PixelShaderElement, u64)>,
+}
+
+/// How many stroke lookups an unused entry survives.
+const RIM_CACHE_TTL: u64 = 4096;
+
+fn rim_element<R: AsGlowRenderer>(
+    renderer: &R,
+    owner: &Id,
+    area: Rectangle<i32, Logical>,
+    radii: [u8; 4],
+    glass: GlassParams,
+) -> Option<GlassRimElement> {
+    if glass.rim <= 0.0 || area.size.w <= 0 || area.size.h <= 0 {
+        return None;
+    }
+    let user_data = Borrow::<GlesRenderer>::borrow(renderer.glow_renderer())
+        .egl_context()
+        .user_data();
+    user_data.insert_if_missing(|| RefCell::new(RimCache::default()));
+    let mut cache = user_data.get::<RefCell<RimCache>>().unwrap().borrow_mut();
+    cache.calls += 1;
+    let now = cache.calls;
+    if now % 256 == 0 {
+        cache
+            .entries
+            .retain(|_, (_, _, used)| now.saturating_sub(*used) < RIM_CACHE_TTL);
+    }
+
+    let key = RimKey { area, radii, glass };
+    let uniforms = || {
+        vec![
+            Uniform::new(
+                "corner_radius",
+                [
+                    radii[0] as f32,
+                    radii[1] as f32,
+                    radii[2] as f32,
+                    radii[3] as f32,
+                ],
+            ),
+            Uniform::new("bezel", glass.bezel),
+            Uniform::new("rim", glass.rim),
+            Uniform::new("stroke_width", glass.stroke_width),
+            Uniform::new("light_angle", glass.light_angle),
+            Uniform::new("sheen", glass.sheen),
+            Uniform::new("glint", glass.glint),
+            Uniform::new("falloff", glass.falloff),
+        ]
+    };
+    let entry = cache.entries.entry(owner.clone()).or_insert_with(|| {
+        (
+            key,
+            PixelShaderElement::new(
+                LiquidGlassRimShader::get(renderer),
+                area,
+                None,
+                1.0,
+                uniforms(),
+                Kind::Unspecified,
+            ),
+            now,
+        )
+    });
+    if entry.0 != key {
+        if entry.0.area != area {
+            entry.1.resize(area, None);
+        }
+        if entry.0.radii != radii || entry.0.glass != glass {
+            entry.1.update_uniforms(uniforms());
+        }
+        entry.0 = key;
+    }
+    entry.2 = now;
+    Some(GlassRimElement(entry.1.clone()))
+}
+
+/// The lit stroke of one glass surface. Push it above the surface.
+#[derive(Debug, Clone)]
+pub struct GlassRimElement(PixelShaderElement);
+
+impl Element for GlassRimElement {
+    fn id(&self) -> &Id {
+        self.0.id()
+    }
+
+    fn current_commit(&self) -> CommitCounter {
+        self.0.current_commit()
+    }
+
+    fn src(&self) -> Rectangle<f64, Buffer> {
+        self.0.src()
+    }
+
+    fn geometry(&self, scale: Scale<f64>) -> Rectangle<i32, Physical> {
+        self.0.geometry(scale)
+    }
+
+    fn alpha(&self) -> f32 {
+        self.0.alpha()
+    }
+
+    fn kind(&self) -> Kind {
+        self.0.kind()
+    }
+}
+
+impl<R: Renderer + AsGlowRenderer> RenderElement<R> for GlassRimElement
+where
+    R::TextureId: Send + 'static,
+{
+    fn draw(
+        &self,
+        frame: &mut R::Frame<'_, '_>,
+        src: Rectangle<f64, Buffer>,
+        dst: Rectangle<i32, Physical>,
+        damage: &[Rectangle<i32, Physical>],
+        opaque_regions: &[Rectangle<i32, Physical>],
+        cache: Option<&UserDataMap>,
+    ) -> Result<(), R::Error> {
+        RenderElement::<GlowRenderer>::draw(
+            &self.0,
+            R::glow_frame_mut(frame),
+            src,
+            dst,
+            damage,
+            opaque_regions,
+            cache,
+        )
+        .map_err(R::from_gles_error)
+    }
+
+    fn underlying_storage(&self, _renderer: &mut R) -> Option<UnderlyingStorage<'_>> {
+        None
+    }
+}
 
 const NOISE: f32 = 0.03;
 const MAX_STEPS: usize = 15;
@@ -157,9 +437,16 @@ pub struct BlurElement {
     offset: f64,
     passes: usize,
     uniforms: Vec<Uniform<'static>>,
+    rim: Option<GlassRimElement>,
 }
 
 impl BlurElement {
+    /// The lit stroke for a glass surface, to push above the surface itself.
+    /// `None` when glass is off or the stroke is turned down to nothing.
+    pub fn take_rim(&mut self) -> Option<GlassRimElement> {
+        self.rim.take()
+    }
+
     pub fn from_state<R: ImportAll + AsGlowRenderer>(
         renderer: &mut R,
         state: &mut BlurState,
@@ -167,6 +454,7 @@ impl BlurElement {
         output_scale: f64,
         radii: [u8; 4],
         strength: usize,
+        glass: bool,
     ) -> Result<Option<Self>, R::Error> {
         let region = vec![Rectangle::from_size(geometry.size.to_i32_round())];
 
@@ -178,6 +466,30 @@ impl BlurElement {
             output_scale,
             radii,
             strength,
+            glass,
+        )
+    }
+
+    /// Glass behind a whole window that a force rule covers.
+    pub fn forced<R: ImportAll + AsGlowRenderer>(
+        renderer: &mut R,
+        user_data: &UserDataMap,
+        geometry: Rectangle<f64, Logical>,
+        output_scale: f64,
+        radii: [u8; 4],
+        strength: usize,
+    ) -> Result<Option<Self>, R::Error> {
+        let state = user_data.get_or_insert_threadsafe(ForcedBlurState::default);
+        let region = vec![Rectangle::from_size(geometry.size.to_i32_round())];
+        Self::internal(
+            renderer,
+            &mut state.0.lock().unwrap(),
+            geometry,
+            &region,
+            output_scale,
+            radii,
+            strength,
+            true,
         )
     }
 
@@ -198,6 +510,27 @@ impl BlurElement {
             .data_map
             .get_or_insert_threadsafe::<Mutex<BlurState>, _>(Default::default);
 
+        // Glass takes its shape from the area the client asked to have
+        // blurred, not the whole surface. The dock's surface is wider than the
+        // dock and stays mapped while it's hidden, so glass on the surface
+        // bounds would leave an empty outlined shape behind. Frost never
+        // showed this because it only fills the region.
+        if LIQUID_GLASS.read().unwrap().is_some() {
+            let Some((glass_geometry, glass_region)) = glass_shape(geometry, region) else {
+                return Ok(None);
+            };
+            return Self::internal(
+                renderer,
+                &mut state.lock().unwrap(),
+                glass_geometry,
+                &glass_region,
+                output_scale,
+                radii,
+                strength,
+                true,
+            );
+        }
+
         Self::internal(
             renderer,
             &mut state.lock().unwrap(),
@@ -206,9 +539,13 @@ impl BlurElement {
             output_scale,
             radii,
             strength,
+            true,
         )
     }
 
+    /// `glass` asks for liquid glass when the setting is on. The full-screen
+    /// scrolling backdrop passes false, since its edges are the screen's.
+    #[allow(clippy::too_many_arguments)]
     pub fn internal<R: ImportAll + AsGlowRenderer>(
         renderer: &mut R,
         state: &mut BlurState,
@@ -217,14 +554,33 @@ impl BlurElement {
         output_scale: f64,
         radii: [u8; 4],
         strength: usize,
+        glass: bool,
     ) -> Result<Option<Self>, R::Error> {
-        if strength == 0 || geometry.size.w == 0. || geometry.size.h == 0. {
+        let glass = if glass {
+            *LIQUID_GLASS.read().unwrap()
+        } else {
+            None
+        };
+        // Glass sets its own blur, and 0 there means clear glass rather than
+        // no effect at all.
+        let strength = glass.map_or(strength, |g| g.blur);
+        if (strength == 0 && glass.is_none()) || geometry.size.w == 0. || geometry.size.h == 0. {
             return Ok(None);
         }
+        let (offset, passes) = if strength == 0 {
+            (0.0, 0)
+        } else {
+            let params = &BLUR_PARAMS[strength.min(MAX_STEPS - 1)];
+            (params.offset, params.passes)
+        };
 
         let geo = geometry.to_physical_precise_round(output_scale);
         let mut extended_geo = geo;
-        let radius = BLUR_PARAMS[(strength + 2).min(MAX_STEPS - 1)].extended_radius as f64;
+        let mut radius = BLUR_PARAMS[(strength + 2).min(MAX_STEPS - 1)].extended_radius as f64;
+        if glass.is_some() {
+            // Capture far enough past the edge for the full refraction pull.
+            radius = radius.max((GLASS_MARGIN * output_scale).ceil());
+        }
         extended_geo.loc -= Point::<f64, Physical>::new(radius, radius);
         extended_geo.size += Size::<f64, Physical>::new(radius, radius).upscale(2.);
 
@@ -242,7 +598,7 @@ impl BlurElement {
         };
         let input_to_geo = Mat3::from(geo_scale * geo_translation);
 
-        let uniforms = vec![
+        let mut uniforms = vec![
             Uniform::new("geo_size", (geometry.size.w as f32, geometry.size.h as f32)),
             Uniform::new(
                 "corner_radius",
@@ -262,26 +618,45 @@ impl BlurElement {
             ),
             Uniform::new("noise", UniformValue::_1f(NOISE)),
         ];
+        let mut rim = None;
+        if let Some(glass) = glass {
+            // Keep the pull inside the captured margin past the surface.
+            let margin = (radius / output_scale) as f32;
+            uniforms.retain(|u| u.name != "noise");
+            uniforms.extend([
+                Uniform::new("noise", UniformValue::_1f(glass.grain)),
+                Uniform::new("bezel", UniformValue::_1f(glass.bezel)),
+                Uniform::new(
+                    "refraction",
+                    UniformValue::_1f(glass.refraction.min(margin)),
+                ),
+                Uniform::new("chromatic", UniformValue::_1f(glass.chromatic)),
+                Uniform::new("saturation", UniformValue::_1f(glass.saturation)),
+                Uniform::new("brightness", UniformValue::_1f(glass.brightness)),
+                Uniform::new("contrast", UniformValue::_1f(glass.contrast)),
+                Uniform::new("falloff", UniformValue::_1f(glass.falloff)),
+            ]);
+            rim = rim_element(renderer, &state.id, geometry.to_i32_round(), radii, glass);
+        }
 
         let geometry = extended_geo.to_logical(output_scale);
         let extended_offset = Point::<f64, Physical>::new(radius, radius).to_logical(output_scale);
 
         let renderer_id = renderer.glow_renderer().context_id();
         let src = geometry.size.to_buffer(output_scale, Transform::Normal);
-        let params = &BLUR_PARAMS[strength.min(MAX_STEPS - 1)];
 
         let dirty = !(state
             .renderer_id
             .as_ref()
             .is_some_and(|id| id == &renderer_id)
-            && state.offset == params.offset
-            && state.passes == params.passes
+            && state.offset == offset
+            && state.passes == passes
             && &state.region == region
             && state.src == src);
 
         state.renderer_id = Some(renderer_id);
-        state.offset = params.offset;
-        state.passes = params.passes;
+        state.offset = offset;
+        state.passes = passes;
         state.region = region.clone();
         state.src = src;
         if dirty {
@@ -295,9 +670,14 @@ impl BlurElement {
             geometry,
             extended_offset,
             scaling_shaders: BlurShaders::get(renderer),
-            render_shader: ClippingShader::get(renderer),
+            render_shader: if glass.is_some() {
+                LiquidGlassShader::get(renderer)
+            } else {
+                ClippingShader::get(renderer)
+            },
             offset: state.offset,
             passes: state.passes,
+            rim,
             region: region
                 .iter()
                 .cloned()

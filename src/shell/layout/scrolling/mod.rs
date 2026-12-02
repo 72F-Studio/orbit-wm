@@ -452,6 +452,18 @@ impl ScrollingLayout {
         self.model.scroll_focus_candidate(threshold)
     }
 
+    /// Orbit: carry a released swipe on by `throw` pixels, optionally snapping
+    /// to a column. Returns whether the viewport changed.
+    pub(super) fn glide(&mut self, throw: f64, snap: bool, center: bool) -> bool {
+        self.model.glide(throw, snap, center)
+    }
+
+    /// Orbit: after a pan moved focus, bring the focused column fully on
+    /// screen (or centre it). Returns whether the viewport changed.
+    pub(super) fn settle_scroll_focus(&mut self, center: bool) -> bool {
+        self.model.settle_focused(center)
+    }
+
     /// Orbit: `(viewport_x, viewport_width, strip_width)` for the position
     /// indicator, or `None` when the whole strip fits on screen.
     pub(super) fn strip_metrics(&self) -> Option<(f64, i32, f64)> {
@@ -2102,6 +2114,88 @@ where
         self.focused = Some(tile.clone());
         self.user_positioned_viewport = false;
         true
+    }
+
+    /// Orbit: once a pan that moved focus ends, scroll the focused column
+    /// fully into view, or centre it. Ignores the centering policy, which is
+    /// for keyboard focus changes.
+    /// Orbit: where a swipe released with `throw` pixels of momentum ends.
+    /// With `snap`, the stop is moved to the nearest column edge, or the
+    /// nearest column centre when `center` is set.
+    fn glide(&mut self, throw: f64, snap: bool, center: bool) -> bool {
+        if !throw.is_finite() || self.viewport_width <= 0 || self.columns.is_empty() {
+            return false;
+        }
+        if self.columns.iter().map(|c| c.tiles.len()).sum::<usize>() == 1 {
+            return false;
+        }
+        let old_viewport = self.viewport_x;
+        let mut target = self.viewport_x + throw;
+        if snap {
+            target = self.snap_point(target, center);
+        }
+        self.user_positioned_viewport = true;
+        self.viewport_x = target;
+        self.clamp_viewport();
+        (self.viewport_x - old_viewport).abs() > 0.5
+    }
+
+    /// Orbit: the column-aligned viewport position closest to `target`.
+    fn snap_point(&self, target: f64, center: bool) -> f64 {
+        let viewport_width = self.viewport_width as f64;
+        let mut best = target;
+        let mut best_distance = f64::INFINITY;
+        for index in 0..self.columns.len() {
+            let left = self.layout_x(index);
+            let width = self.column_width(index) as f64;
+            let candidates = if center {
+                vec![left + width / 2.0 - viewport_width / 2.0]
+            } else if width < viewport_width {
+                // Either edge of a narrow column may line up with the screen.
+                vec![left, left + width - viewport_width]
+            } else {
+                vec![left]
+            };
+            for candidate in candidates {
+                let distance = (candidate - target).abs();
+                if distance < best_distance {
+                    best_distance = distance;
+                    best = candidate;
+                }
+            }
+        }
+        best
+    }
+
+    fn settle_focused(&mut self, center: bool) -> bool {
+        let Some(current) = self.focused.clone() else {
+            return false;
+        };
+        let Some((column, _)) = self.tile_position(&current) else {
+            return false;
+        };
+        if self.viewport_width <= 0 {
+            return false;
+        }
+        let old_viewport = self.viewport_x;
+        let viewport_width = self.viewport_width as f64;
+        let left = self.layout_x(column);
+        let right = left + self.column_width(column) as f64;
+        let fully_visible = left >= self.viewport_x && right <= self.viewport_x + viewport_width;
+        if !center && fully_visible {
+            // Already in full view: leave the strip exactly where the pan put it.
+            return false;
+        }
+        self.user_positioned_viewport = false;
+        if center {
+            self.viewport_x = left + (right - left) / 2.0 - viewport_width / 2.0;
+        } else if left < self.viewport_x {
+            self.viewport_x = left;
+        } else if right > self.viewport_x + viewport_width {
+            self.viewport_x = right - viewport_width;
+        }
+        self.clamp_viewport();
+        (self.viewport_x - old_viewport).abs() > f64::EPSILON
     }
 
     /// Mark `tile` focused without moving the viewport, so a pan in progress
@@ -3906,6 +4000,60 @@ mod tests {
         // Viewport 900..1900: column 2 shows 100, column 3 shows all 500.
         model.viewport_x = 900.0;
         assert_eq!(model.scroll_focus_candidate(0.6), Some(3));
+    }
+
+    #[test]
+    fn glide_carries_the_throw_and_snaps_to_a_column_edge() {
+        let mut model = three_half_width_columns();
+        // Columns at 0, 500 and 1000, each 500 wide, on a 1000-wide screen.
+        model.viewport_x = 100.0;
+        assert!(model.glide(180.0, false, false));
+        assert_eq!(model.viewport_x, 280.0);
+        model.viewport_x = 100.0;
+        assert!(model.glide(180.0, true, false));
+        assert_eq!(model.viewport_x, 500.0);
+        // Centred snapping lines a column's middle up with the screen's.
+        model.viewport_x = 100.0;
+        assert!(model.glide(180.0, true, true));
+        assert_eq!(model.viewport_x, 250.0);
+        // A huge throw stops where the last column is centred.
+        assert!(model.glide(1.0e6, false, false));
+        assert_eq!(model.viewport_x, 750.0);
+        // No momentum and already aligned: nothing moves.
+        model.viewport_x = 500.0;
+        assert!(!model.glide(0.0, true, false));
+    }
+
+    #[test]
+    fn settle_reveals_a_partly_hidden_column() {
+        let mut model = three_half_width_columns();
+        // Viewport 900..1900 after a pan: column 3 (1000..1500) is fully
+        // visible already, so revealing it changes nothing.
+        model.viewport_x = 900.0;
+        model.focused = Some(3);
+        assert!(!model.settle_focused(false));
+        // Viewport 400..1400: column 3 sticks out by 100 on the right.
+        model.viewport_x = 400.0;
+        assert!(model.settle_focused(false));
+        assert_eq!(model.viewport_x, 500.0);
+        // Column 1 (0..500) sticks out on the left.
+        model.focused = Some(1);
+        assert!(model.settle_focused(false));
+        assert_eq!(model.viewport_x, 0.0);
+    }
+
+    #[test]
+    fn settle_centres_within_the_strip() {
+        let mut model = three_half_width_columns();
+        model.viewport_x = 400.0;
+        model.focused = Some(2);
+        // Column 2 is 500..1000; centred means a viewport of 250..1250.
+        assert!(model.settle_focused(true));
+        assert_eq!(model.viewport_x, 250.0);
+        // Centring the last column is clamped to the strip end (500).
+        model.focused = Some(3);
+        model.settle_focused(true);
+        assert_eq!(model.viewport_x, 500.0);
     }
 
     #[test]

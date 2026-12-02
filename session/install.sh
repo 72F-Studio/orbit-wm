@@ -108,6 +108,10 @@ CORNERS_SRC="$APPLETS_DIR/orbit-applet-corners"
 CORNERS_BIN="$APPLETS_DIR/target/$PROFILE/orbit-applet-corners"
 applet_packages=(-p cosmic-applet-tiling)
 [ -f "$CORNERS_SRC/Cargo.toml" ] && applet_packages+=(-p orbit-applet-corners)
+# Optional too: checkouts from before the Liquid Glass applet.
+GLASS_SRC="$APPLETS_DIR/orbit-applet-glass"
+GLASS_BIN="$APPLETS_DIR/target/$PROFILE/orbit-applet-glass"
+[ -f "$GLASS_SRC/Cargo.toml" ] && applet_packages+=(-p orbit-applet-glass)
 # Optional too: checkouts from before Orbit Settings.
 SETTINGS_SRC="$APPLETS_DIR/orbit-settings"
 SETTINGS_BIN="$APPLETS_DIR/target/$PROFILE/orbit-settings"
@@ -122,10 +126,24 @@ if [ "$BUILD" = true ]; then
             "cargo build exited with status $? (profile $PROFILE)"
     if [ "$APPLET" = true ]; then
         orbit_step "Building the panel applets ($PROFILE)"
-        cargo build --locked "${profile_flag[@]}" --manifest-path "$APPLETS_DIR/Cargo.toml" "${applet_packages[@]}" \
-            || orbit_fail ORB-I05 "The Window Layout applet didn't build" \
-                "Compiling the panel applet failed. You can install without it using --no-applet; the panel then keeps COSMIC's own layout applet." \
-                "cargo build ${applet_packages[*]} exited with status $? (profile $PROFILE)"
+        # The Window Layout applet reads the compositor's settings through
+        # cosmic-comp-config, which its Cargo.toml takes from GitHub. Build it
+        # against this checkout's copy instead, so the applets and the
+        # compositor being installed agree on every setting. The patch
+        # rewrites Cargo.lock, so the committed one is put back afterwards.
+        applet_lock="$APPLETS_DIR/Cargo.lock"
+        lock_backup=$(mktemp) && cp -- "$applet_lock" "$lock_backup" \
+            || orbit_fail ORB-I12 "The applets' lock file couldn't be saved" \
+                "The installer keeps a copy of orbit-applets/Cargo.lock while it builds and couldn't make one. Check that the disk isn't full, then try again." \
+                "copying $applet_lock to a temporary file failed"
+        applet_status=0
+        cargo build "${profile_flag[@]}" --manifest-path "$APPLETS_DIR/Cargo.toml" \
+            --config "patch.\"https://github.com/72F-Studio/orbit-comp\".cosmic-comp-config.path=\"$COMP_ROOT/cosmic-comp-config\"" \
+            "${applet_packages[@]}" || applet_status=$?
+        cp -- "$lock_backup" "$applet_lock" && rm -f -- "$lock_backup"
+        [ "$applet_status" -eq 0 ] || orbit_fail ORB-I05 "The Window Layout applet didn't build" \
+            "Compiling the panel applets failed. You can install without them using --no-applet; the panel then keeps COSMIC's own layout applet." \
+            "cargo build ${applet_packages[*]} exited with status $applet_status (profile $PROFILE)"
     fi
 fi
 
@@ -171,6 +189,13 @@ install_prefix() {
             install -m 0644 "$CORNERS_SRC"/data/icons/scalable/apps/com.studio72f.OrbitCorners*.svg \
                 "$stage/share/icons/hicolor/scalable/apps/" || return 1
         fi
+        if [ -x "$GLASS_BIN" ]; then
+            install -m 0755 "$GLASS_BIN" "$stage/bin/orbit-applet-glass" || return 1
+            grep -v '^Categories=COSMIC;$' "$GLASS_SRC/data/com.studio72f.OrbitGlass.desktop" \
+                >"$stage/share/applications/com.studio72f.OrbitGlass.desktop" || return 1
+            install -m 0644 "$GLASS_SRC"/data/icons/scalable/apps/com.studio72f.OrbitGlass*.svg \
+                "$stage/share/icons/hicolor/scalable/apps/" || return 1
+        fi
         # A normal app, so it keeps its Settings category. The prefix's
         # share folder is only on XDG_DATA_DIRS inside Orbit sessions, so the
         # launcher entry only shows up there.
@@ -178,6 +203,8 @@ install_prefix() {
             install -m 0755 "$SETTINGS_BIN" "$stage/bin/orbit-settings" || return 1
             install -m 0644 "$SETTINGS_SRC/data/com.studio72f.OrbitSettings.desktop" \
                 "$stage/share/applications/com.studio72f.OrbitSettings.desktop" || return 1
+            install -m 0644 "$SETTINGS_SRC"/data/icons/scalable/apps/com.studio72f.Orbit*.svg \
+                "$stage/share/icons/hicolor/scalable/apps/" || return 1
         fi
     fi
     {
