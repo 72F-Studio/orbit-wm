@@ -128,6 +128,36 @@ section (click it to open):
 | Dim windows partly off screen | Draws them at 60% opacity | Off |
 | Show position bar | Thin bar at the bottom marking the visible part of the strip | On |
 
+**Orbit Settings** (in the app grid) has every Orbit setting, including the
+ones above, glass, corners, window rules, and a **Motion and performance**
+page:
+
+| Setting | What it does | Default |
+|---|---|---|
+| Starting points | Calm, Fast or Laptop set a few settings together. Everything stays changeable on its own | None picked |
+| Animation speed | 0.5× to 2× for the strip and windows | 1.0× |
+| New windows | Appear at once, fade in, or fade and grow | Fade and grow |
+| Stretch at the ends | Swiping past the first or last window pulls the strip a little, then it springs back | On |
+| Game mode | On a screen showing a fullscreen window: plain blur instead of glass, no hot corner, optionally no three-finger swipes | On (swipes stay on) |
+| Save power on battery | While unplugged: plain blur instead of glass, optionally no blurred desktop and quicker animations | On (glass only) |
+| Show frame timing | Bars in the top left, one per frame, green on time, amber late, red dropped | Off |
+
+Undo in the header steps back through your changes, and search finds any
+setting by name.
+
+**From a terminal**, `orbit-settings` takes commands. Reading works anywhere;
+changing needs an Orbit session.
+
+```sh
+orbit-settings list effects                 # every setting under effects
+orbit-settings get scrolling.swipe_glide
+orbit-settings set effects.animation_speed 1.5
+orbit-settings set effects.window_animation Fade
+orbit-settings reset effects                # or all
+orbit-settings export ~/orbit.ron
+orbit-settings import ~/orbit.ron           # keys the file leaves out are kept
+```
+
 **Per-app widths:** press Super+Alt+W on a window to open that app at its
 current width from now on. The applet lists the saved widths under
 **Per-app widths**, with a Remove button for each. You can also edit
@@ -208,6 +238,24 @@ Logs are in `~/.local/state/orbit/`: `install.log`, `uninstall.log` and
 | ORB-C04 | Corners applet: saving its own pinned values failed        |
 | ORB-C05 | Corners applet: a theme settings store couldn't be opened  |
 | ORB-C06 | Corners applet: reading or writing theme corners failed    |
+| ORB-P01 | Orbit Settings: this desktop isn't COSMIC                  |
+| ORB-P02 | Orbit Settings: a normal COSMIC session, not Orbit         |
+| ORB-P03 | Orbit Settings: Orbit's compositor isn't the one running   |
+| ORB-P10 | Orbit Settings: the compositor's settings couldn't be opened |
+| ORB-P11 | Orbit Settings: saving a scrolling, engine or motion setting failed |
+| ORB-P12 | Orbit Settings: saving a glass setting failed              |
+| ORB-P13 | Orbit Settings: reading or writing theme corners failed    |
+| ORB-P14 | Orbit Settings: writing a panel or dock radius failed      |
+| ORB-P15 | Orbit Settings: saving the Corners applet's pins failed    |
+| ORB-P16 | Orbit Settings: saving window rules failed                 |
+| ORB-P17 | Orbit Settings: saving its own preferences failed          |
+| ORB-P18 | Orbit Settings: COSMIC Files' desktop setting failed       |
+| ORB-P19 | Orbit Settings: the Bluetooth audio setting failed         |
+| ORB-P20 | Orbit Settings: no setting by that name (command line)     |
+| ORB-P21 | Orbit Settings: the value doesn't fit the setting          |
+| ORB-P22 | Orbit Settings: an import file couldn't be read or isn't Orbit's |
+| ORB-P23 | Orbit Settings: writing an export file failed              |
+| ORB-P24 | Orbit Settings: panel and menu opacity couldn't be changed |
 
 Codes are stable: a code always keeps its meaning, and a removed code is
 never reused.
