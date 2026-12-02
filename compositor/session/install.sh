@@ -215,7 +215,7 @@ if [ "$BUILD" = true ]; then
         wallpaper_status=0
         cargo build --locked "${profile_flag[@]}" --manifest-path "$WALLPAPER_DIR/Cargo.toml" || wallpaper_status=$?
         [ "$wallpaper_status" -eq 0 ] || orbit_fail ORB-I13 "The wallpaper service didn't build" \
-            "Compiling the live wallpaper service failed. It needs the EGL and Wayland development files (on Arch-based systems: sudo pacman -S --needed mesa wayland). You can leave it out with --only and the other parts." \
+            "Compiling the live wallpaper service failed. It needs the EGL, Wayland and dav1d development files (on Arch-based systems: sudo pacman -S --needed mesa wayland dav1d). You can leave it out with --only and the other parts." \
             "cargo build exited with status $wallpaper_status (profile $PROFILE)"
     fi
 fi

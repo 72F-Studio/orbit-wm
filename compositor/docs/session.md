@@ -12,7 +12,7 @@ session stays installed and unchanged, so you can switch back at any time.
 - Rust and the build libraries. On Arch-based systems:
 
   ```bash
-  sudo pacman -S --needed rust base-devel libinput libxkbcommon mesa libdisplay-info seatd pixman
+  sudo pacman -S --needed rust base-devel libinput libxkbcommon mesa libdisplay-info seatd pixman dav1d
   ```
 
 - The `applets/` folder of the same checkout, for the Window Layout applet

@@ -82,7 +82,7 @@ jobs:
                       ~/.cargo/git
                       wallpaper/target
                   key: ${{ runner.os }}-orbit-wallpaper-${{ hashFiles('wallpaper/Cargo.lock') }}
-            - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libegl1-mesa-dev pkg-config
+            - run: sudo apt-get update && sudo apt-get install -y libwayland-dev libxkbcommon-dev libegl1-mesa-dev libdav1d-dev nasm pkg-config
             - name: Tests
               run: cargo +stable test --locked
 
