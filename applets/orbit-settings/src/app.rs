@@ -125,6 +125,9 @@ pub struct App {
     panel_opacity: f64,
     /// A short confirmation, such as where Export saved.
     notice: Option<String>,
+    /// When the welcome picture started moving.
+    demo_start: std::time::Instant,
+    demo_now: std::time::Instant,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -229,6 +232,8 @@ pub enum Message {
     PanelOpacityReleased,
     Export,
     Import,
+    /// A frame of the welcome picture.
+    Tick(std::time::Instant),
 }
 
 impl App {
@@ -387,6 +392,11 @@ impl App {
         if let Err(e) = result {
             self.fail(Failure::new("ORB-P24", format!("{}: {}", e.code, e.detail)));
         }
+    }
+
+    /// The welcome picture holds still when animations are off.
+    fn demo_still(&self) -> bool {
+        self.config.effects.window_animation == WindowAnimation::Off
     }
 
     fn profile_path() -> Option<std::path::PathBuf> {
@@ -617,6 +627,12 @@ impl App {
                 .push(text::title2(fl!("welcome-title")))
                 .push(text::body(fl!("welcome-body")))
                 .into(),
+            container(crate::demo::view(
+                self.demo_now.duration_since(self.demo_start).as_secs_f32(),
+                self.demo_still(),
+            ))
+            .center_x(Length::Fill)
+            .into(),
             moves.into(),
             self.feel_section().title(fl!("welcome-feel")).into(),
             text::caption(fl!("welcome-feel-note")).into(),
@@ -1557,6 +1573,8 @@ impl cosmic::Application for App {
             glass_prefs: GlassPrefs::default(),
             panel_opacity: 0.5,
             notice: None,
+            demo_start: std::time::Instant::now(),
+            demo_now: std::time::Instant::now(),
         };
 
         if app.gate.is_none() {
@@ -1655,12 +1673,18 @@ impl cosmic::Application for App {
             .core
             .watch_config::<CosmicCompConfig>(COMP_ID)
             .map(|update| Message::CompChanged(Box::new(update.config)));
+        let mut subs = vec![config];
         // The open-app list is only needed while the add form is open.
         if self.adding.is_some() {
-            Subscription::batch([config, open_apps().map(Message::Apps)])
-        } else {
-            config
+            subs.push(open_apps().map(Message::Apps));
         }
+        // The welcome picture only moves while it's on screen.
+        if self.page() == Page::Welcome && self.search.trim().is_empty() && !self.demo_still() {
+            subs.push(
+                cosmic::iced::time::every(std::time::Duration::from_millis(33)).map(Message::Tick),
+            );
+        }
+        Subscription::batch(subs)
     }
 
     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
@@ -2112,6 +2136,7 @@ impl App {
                 }
             }
             Message::Search(text) => self.search = text,
+            Message::Tick(now) => self.demo_now = now,
             Message::PanelOpacity(v) => {
                 // Rebuilding the theme restyles every app, so only on release.
                 self.panel_opacity = ((v * 100.0).round() / 100.0)

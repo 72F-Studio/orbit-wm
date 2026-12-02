@@ -4,6 +4,7 @@ mod app;
 mod apps;
 mod bluetooth;
 mod cli;
+mod demo;
 mod desktop;
 mod failure;
 mod localize;
