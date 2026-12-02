@@ -250,6 +250,7 @@ sc-squeeze = Squeeze a neighbour on screen
 sc-tabs = Tab windows together
 sc-same-column = Put a window above or below another in one column
 sc-float = Float a window above the strip, or put it back
+sc-sticky = Keep a window on screen across workspaces, or stop
 sc-scratch = Hide or show floating windows
 sc-cycle-width = Cycle the column width
 sc-full-width = Full width and back

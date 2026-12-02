@@ -140,12 +140,14 @@ workspace with **Super+Y** or the Window Layout applet. Then:
 | Super+Alt+W | Open the focused window's app at its current width from now on |
 | Super+Alt+C | Cycle this workspace's scrolling: as needed, centre, centre if hidden, then back to your global setting. Lasts until you log out |
 | Super+G | Float the window above the strip, or put it back in. Floating windows stay put while the strip scrolls |
+| Super+Shift+G | Make the window sticky: it floats and stays on screen when you switch workspace. Press again to put it back on the workspace you're on |
 | Super+` | Hide or show the workspace's floating windows (scratch layer) |
 | Super+Shift+O | Overview: zoom out to see the whole strip. Click a window to go to it; Escape closes it. Windows don't react to hover while it's open |
 | Three-finger swipe sideways | Pan the strip |
 
 Orbit's own shortcuts only apply on tiled scrolling workspaces, and never
-override a shortcut you set in COSMIC Settings.
+override a shortcut you set in COSMIC Settings. Super+Shift+G also works on
+untiled workspaces while the engine is Scrolling.
 
 ### Changing Orbit's shortcuts
 
@@ -167,6 +169,7 @@ Orbit's default keys, give that key a different shortcut there.
 | `orbit squeeze-left`, `orbit squeeze-right` | Fit a neighbour on screen |
 | `orbit remember-width` | Keep the focused app's current width |
 | `orbit scratch` | Hide or show floating windows |
+| `orbit sticky` | Keep the window on screen across workspaces, or stop |
 | `orbit overview` | Toggle the overview |
 | `orbit centering` | Cycle this workspace's centering |
 

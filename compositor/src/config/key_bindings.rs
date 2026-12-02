@@ -19,6 +19,8 @@ pub enum PrivateAction {
     Strip(crate::shell::layout::scrolling::StripAction),
     /// Orbit: hide or show the workspace's floating windows.
     ToggleScratchLayer,
+    /// Orbit: keep the focused window on screen across workspaces, or stop.
+    ToggleSticky,
     /// Orbit: zoom out to see the whole strip.
     ToggleStripOverview,
     /// Orbit: open the focused window's app at its current width from now on.
@@ -28,6 +30,14 @@ pub enum PrivateAction {
         shortcuts::action::ResizeEdge,
         shortcuts::State,
     ),
+}
+
+impl PrivateAction {
+    /// Orbit: whether this also applies on a workspace that isn't tiled.
+    /// Sticky windows follow you there, so their shortcut has to as well.
+    pub fn works_untiled(&self) -> bool {
+        matches!(self, Self::ToggleSticky)
+    }
 }
 
 /// Default compositor-private binding which is not yet represented by the
@@ -44,10 +54,11 @@ pub fn center_scrolling_binding() -> shortcuts::Binding {
     }
 }
 
-/// Orbit: shortcuts that only apply on a tiled Scrolling workspace, and only
-/// when no configured COSMIC shortcut uses the same keys. None of these clash
-/// with COSMIC's defaults (Super+1-9 and Super+Escape are taken, so focus by
-/// number and PaperWM's Super+Escape scratch toggle use other keys).
+/// Orbit: shortcuts that only apply on a tiled Scrolling workspace (except
+/// those that [work untiled](PrivateAction::works_untiled)), and only when no
+/// configured COSMIC shortcut uses the same keys. None of these clash with
+/// COSMIC's defaults (Super+1-9 and Super+Escape are taken, so focus by number
+/// and PaperWM's Super+Escape scratch toggle use other keys).
 pub fn scrolling_bindings() -> Vec<(shortcuts::Binding, PrivateAction)> {
     use crate::shell::layout::scrolling::StripAction;
     let bind_with = |alt: bool, shift: bool, key: Keysym| shortcuts::Binding {
@@ -122,6 +133,7 @@ pub fn scrolling_bindings() -> Vec<(shortcuts::Binding, PrivateAction)> {
             bind(false, Keysym::grave),
             PrivateAction::ToggleScratchLayer,
         ),
+        (bind(true, Keysym::g), PrivateAction::ToggleSticky),
         (bind(true, Keysym::o), PrivateAction::ToggleStripOverview),
         (
             bind(false, Keysym::bracketleft),
@@ -192,6 +204,7 @@ pub fn parse_orbit_command(command: &str) -> Option<PrivateAction> {
         ("focus-column", Some(n)) => strip(StripAction::FocusIndex(n - 1)),
         ("move-to-column", Some(n)) => strip(StripAction::MoveToIndex(n - 1)),
         ("scratch", None) => PrivateAction::ToggleScratchLayer,
+        ("sticky", None) => PrivateAction::ToggleSticky,
         ("overview", None) => PrivateAction::ToggleStripOverview,
         ("remember-width", None) => PrivateAction::RememberWidth,
         ("centering", None) => strip(StripAction::CycleCentering),
@@ -247,6 +260,10 @@ mod tests {
         assert_eq!(
             parse_orbit_command("  orbit   move-to-column 3 "),
             Some(PrivateAction::Strip(StripAction::MoveToIndex(2)))
+        );
+        assert_eq!(
+            parse_orbit_command("orbit sticky"),
+            Some(PrivateAction::ToggleSticky)
         );
         assert_eq!(parse_orbit_command("orbit focus-column 0"), None);
         assert_eq!(parse_orbit_command("orbit focus-column"), None);

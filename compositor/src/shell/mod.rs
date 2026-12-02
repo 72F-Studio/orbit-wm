@@ -4486,6 +4486,16 @@ impl Shell {
         })
     }
 
+    /// Orbit: whether one of Orbit's own shortcuts applies right now.
+    pub fn orbit_action_applies(
+        &self,
+        seat: &Seat<State>,
+        action: &crate::config::PrivateAction,
+    ) -> bool {
+        self.scrolling_workspace_active(seat)
+            || (action.works_untiled() && self.scrolling_tiling_active(seat))
+    }
+
     /// Orbit: run a strip action on the focused output's workspace. Returns
     /// the window to focus next, if the action picks one.
     pub fn scrolling_strip_action(
@@ -5437,7 +5447,13 @@ impl Shell {
         ) {
             return;
         }
-        let set = self.workspaces.sets.get_mut(&seat.active_output()).unwrap();
+        // Orbit: the display with keyboard focus, like the other window shortcuts,
+        // not the one the pointer is on.
+        let set = self
+            .workspaces
+            .sets
+            .get_mut(&seat.focused_or_active_output())
+            .unwrap();
         let workspace = &mut set.workspaces[set.active];
 
         let maybe_window = workspace.focus_stack.get(seat).iter().next().cloned();

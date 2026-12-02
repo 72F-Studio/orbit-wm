@@ -434,6 +434,7 @@ pub fn shortcuts() -> Vec<(String, Vec<(String, &'static str)>)> {
                 (fl!("sc-squeeze"), "Super + [ / ]"),
                 (fl!("sc-tabs"), "Super + S"),
                 (fl!("sc-float"), "Super + G"),
+                (fl!("sc-sticky"), "Super + Shift + G"),
                 (fl!("sc-scratch"), "Super + `"),
                 (fl!("sc-centering"), "Super + Alt + C"),
             ],

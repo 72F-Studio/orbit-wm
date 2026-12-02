@@ -2996,12 +2996,13 @@ impl State {
             // shortcut claims the same binding.
             if !configured_key_binding
                 && key_state == KeyState::Pressed
-                && self.common.shell.read().scrolling_workspace_active(seat)
+                && self.common.shell.read().scrolling_tiling_active(seat)
             {
                 // Orbit: Super+C and the strip shortcuts.
                 for (binding, action) in scrolling_bindings() {
                     if binding.key.is_some_and(key_matches)
                         && cosmic_modifiers_eq_smithay(&binding.modifiers, modifiers)
+                        && self.common.shell.read().orbit_action_applies(seat, &action)
                     {
                         modifiers_queue.clear(backend_id);
                         seat.supressed_keys().add(backend_id, &handle, None);

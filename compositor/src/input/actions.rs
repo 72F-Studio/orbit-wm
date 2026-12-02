@@ -137,6 +137,10 @@ impl State {
                     .toggle_scratch_layer(seat, &loop_handle);
             }
 
+            Action::Private(PrivateAction::ToggleSticky) => {
+                self.common.shell.write().toggle_sticky_current(seat);
+            }
+
             Action::Private(PrivateAction::RememberWidth) => {
                 let focused = self.common.shell.read().scrolling_focused_width(seat);
                 if let Some((app_id, width)) = focused {
@@ -1115,7 +1119,7 @@ impl State {
             Action::Spawn(command) => {
                 // Orbit: "orbit <action>" custom shortcuts run Orbit actions.
                 if let Some(action) = crate::config::key_bindings::parse_orbit_command(&command) {
-                    if self.common.shell.read().scrolling_workspace_active(seat) {
+                    if self.common.shell.read().orbit_action_applies(seat, &action) {
                         self.handle_action(
                             crate::config::Action::Private(action),
                             backend_id,
