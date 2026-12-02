@@ -8,10 +8,14 @@
 //! its own code:
 //!
 //! - `ORB-P01`: the desktop isn't COSMIC at all.
-//! - `ORB-P02`: COSMIC, but not started through `orbit-session`, which exports
-//!   `ORBIT_SESSION=1`.
+//! - `ORB-P02`: COSMIC, but neither Orbit's compositor is running nor
+//!   `ORBIT_SESSION=1` is set: a normal COSMIC login.
 //! - `ORB-P03`: `ORBIT_SESSION=1`, but Orbit's compositor isn't running. The
 //!   session launcher falls back to stock COSMIC when Orbit's files are missing.
+//!
+//! Orbit's compositor running is what counts. `ORBIT_SESSION` only tells the
+//! two failures apart: apps started from the launcher or dock get their
+//! environment from the systemd user manager, which may not have it.
 
 use crate::failure::Failure;
 use std::path::{Path, PathBuf};
@@ -43,6 +47,11 @@ fn decide(
             format!("XDG_CURRENT_DESKTOP={}", desktop.unwrap_or("(unset)")),
         ));
     }
+    if let Some(expected) = expected
+        && running.iter().any(|p| p == expected)
+    {
+        return Ok(());
+    }
     if orbit_session != Some("1") {
         return Err(Failure::new(
             "ORB-P02",
@@ -55,9 +64,6 @@ fn decide(
             "no data folder for Orbit's compositor",
         ));
     };
-    if running.iter().any(|p| p == expected) {
-        return Ok(());
-    }
     let seen = if running.is_empty() {
         "none".to_owned()
     } else {
@@ -139,7 +145,15 @@ mod tests {
             run(Some("COSMIC"), None, &["/usr/bin/cosmic-comp"]),
             Err("ORB-P02")
         );
-        assert_eq!(run(Some("COSMIC"), Some("0"), &[ORBIT]), Err("ORB-P02"));
+        assert_eq!(run(Some("COSMIC"), Some("0"), &[]), Err("ORB-P02"));
+    }
+
+    #[test]
+    fn orbit_compositor_counts_without_the_variable() {
+        // Apps launched from the dock get the systemd user environment,
+        // which may not carry ORBIT_SESSION.
+        assert_eq!(run(Some("COSMIC"), None, &[ORBIT]), Ok(()));
+        assert_eq!(run(Some("COSMIC"), Some("0"), &[ORBIT]), Ok(()));
     }
 
     #[test]

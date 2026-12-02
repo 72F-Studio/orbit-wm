@@ -106,6 +106,12 @@ trap restore_user_manager_environment EXIT
 trap 'exit 130' HUP INT TERM
 
 export ORBIT_SESSION=1
+# Apps started from the launcher or dock take their environment from the
+# systemd user manager, and start-cosmic doesn't copy ORBIT_SESSION there.
+# The EXIT trap above removes it again on logout.
+if command -v systemctl >/dev/null 2>&1; then
+    systemctl --user set-environment ORBIT_SESSION=1 >/dev/null 2>&1 || true
+fi
 export PATH="$ORBIT_PREFIX/bin:$PATH"
 export XDG_DATA_DIRS="$ORBIT_PREFIX/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
 export RUST_LOG="${RUST_LOG:-cosmic_comp=info}"
