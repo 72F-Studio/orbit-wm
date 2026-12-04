@@ -329,6 +329,17 @@ pub struct GlassPrefs {
     pub open_sections: Vec<String>,
 }
 
+impl GlassPrefs {
+    /// Read the settings again. The applet and Orbit Settings both write them,
+    /// so a copy kept since startup can undo the other's change. Keeps the
+    /// current ones if they can't be read.
+    pub fn refresh(&mut self, config: &cosmic_config::Config) {
+        if let Ok(saved) = Self::get_entry(config) {
+            *self = saved;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

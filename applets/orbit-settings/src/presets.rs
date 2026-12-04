@@ -20,6 +20,15 @@ pub enum Preset {
 impl Preset {
     pub const ALL: [Preset; 3] = [Preset::Calm, Preset::Fast, Preset::Laptop];
 
+    /// The name the command line takes.
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Calm => "calm",
+            Preset::Fast => "fast",
+            Preset::Laptop => "laptop",
+        }
+    }
+
     pub fn title(self) -> String {
         match self {
             Preset::Calm => fl!("preset-calm"),

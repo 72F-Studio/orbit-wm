@@ -4,13 +4,16 @@ mod app;
 mod apps;
 mod bluetooth;
 mod cli;
+mod corner_store;
 mod demo;
 mod desktop;
+mod extras;
 mod failure;
 mod localize;
 mod pages;
 mod presets;
 mod profile;
+mod rules;
 mod session;
 mod wallpaper;
 

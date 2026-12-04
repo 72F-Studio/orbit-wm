@@ -114,6 +114,8 @@ pub enum Message {
     Update(LiquidGlass),
     /// A theme Builder's alpha map changed, perhaps from Settings.
     BuilderChanged,
+    /// The applet's settings were saved, perhaps by Orbit Settings.
+    PrefsChanged,
     Enable(bool),
     /// Written on every step, so the glass changes live under the slider.
     /// Opacity only moves the handle until release.
@@ -159,23 +161,29 @@ impl Glass {
         }
     }
 
-    /// Put the theme's opacity where the settings say: the pinned value while
-    /// glass is on, the saved original otherwise.
+    /// Pick up what Orbit Settings has saved since the last look.
+    fn refresh_prefs(&mut self) {
+        if let Some(file) = self.prefs_helper.as_ref() {
+            self.prefs.refresh(file);
+        }
+        if !self.dragging
+            && let Some(opacity) = self.prefs.opacity
+        {
+            self.opacity = Knob::Opacity.snap(opacity);
+        }
+    }
+
+    /// Put the theme's opacity where the settings say.
     fn sync_opacity(&mut self) {
-        let result = match (self.glass.enabled, self.prefs.opacity) {
-            (true, Some(alpha)) => {
-                if self.prefs.saved_dark.is_none() && self.prefs.saved_light.is_none() {
-                    let (dark, light) = theme_alpha::current_maps();
-                    self.prefs.saved_dark = dark;
-                    self.prefs.saved_light = light;
-                    self.save_prefs();
-                }
-                let map = theme_alpha::uniform(alpha);
-                theme_alpha::apply(Some(map), Some(map))
-            }
-            _ => theme_alpha::apply(self.prefs.saved_dark, self.prefs.saved_light),
-        };
-        if let Err(e) = result {
+        let (file, enabled) = (self.prefs_helper.as_ref(), self.glass.enabled);
+        if let Err(e) = theme_alpha::sync(&mut self.prefs, file, enabled) {
+            self.fail(Failure::new(e.code, e.detail));
+        }
+    }
+
+    fn pin_opacity(&mut self, value: Option<f64>) {
+        let (file, enabled) = (self.prefs_helper.as_ref(), self.glass.enabled);
+        if let Err(e) = theme_alpha::pin(&mut self.prefs, file, enabled, value) {
             self.fail(Failure::new(e.code, e.detail));
         }
     }
@@ -627,6 +635,9 @@ impl cosmic::Application for Glass {
             self.core
                 .watch_config::<BuilderAlpha>(LIGHT_THEME_BUILDER_ID)
                 .map(|_| Message::BuilderChanged),
+            self.core
+                .watch_config::<GlassPrefs>(APPLET_CONFIG_ID)
+                .map(|_| Message::PrefsChanged),
             open_apps().map(Message::Apps),
         ])
     }
@@ -667,13 +678,16 @@ impl cosmic::Application for Glass {
                     let was_enabled = self.glass.enabled;
                     let enabled = glass.enabled;
                     self.glass = glass;
+                    self.refresh_prefs();
                     // Glass switched elsewhere (a hand edit): follow it.
                     if was_enabled != enabled && self.prefs.opacity.is_some() {
                         self.sync_opacity();
                     }
                 }
             }
+            Message::PrefsChanged => self.refresh_prefs(),
             Message::BuilderChanged => {
+                self.refresh_prefs();
                 // Settings rebuilds the Builder on appearance changes. Keep the
                 // pinned opacity while glass is on. `apply` skips a theme that
                 // already matches, so our own writes don't loop.
@@ -701,28 +715,16 @@ impl cosmic::Application for Glass {
             Message::Release(knob) => {
                 self.dragging = false;
                 if knob == Knob::Opacity {
-                    if self.prefs.opacity != Some(self.opacity) {
-                        self.prefs.opacity = Some(self.opacity);
-                        self.save_prefs();
-                        self.sync_opacity();
-                    }
+                    self.pin_opacity(Some(self.opacity));
                 } else {
                     self.write();
                 }
             }
             Message::OwnOpacity(own) => {
                 if own {
-                    self.prefs.opacity = Some(self.opacity);
-                    self.save_prefs();
-                    self.sync_opacity();
+                    self.pin_opacity(Some(self.opacity));
                 } else {
-                    // Hand opacity back: put the theme's own maps back, then
-                    // forget them so the next pin saves fresh ones.
-                    self.prefs.opacity = None;
-                    self.sync_opacity();
-                    self.prefs.saved_dark = None;
-                    self.prefs.saved_light = None;
-                    self.save_prefs();
+                    self.pin_opacity(None);
                     if let Some(alpha) = theme_alpha::current_alpha() {
                         self.opacity = Knob::Opacity.snap(alpha);
                     }
@@ -734,6 +736,7 @@ impl cosmic::Application for Glass {
                 } else {
                     self.open_sections.push(section);
                 }
+                self.refresh_prefs();
                 self.prefs.open_sections = Section::ALL
                     .into_iter()
                     .filter(|s| self.open_sections.contains(s))

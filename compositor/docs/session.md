@@ -221,6 +221,14 @@ orbit-settings list effects                 # every setting under effects
 orbit-settings get scrolling.swipe_glide
 orbit-settings set effects.animation_speed 1.5
 orbit-settings set effects.window_animation Fade
+orbit-settings set corners.dock 14          # 0 to 32, pill, or auto to follow Roundness
+orbit-settings set panel_opacity 0.7        # or auto for the theme's own
+orbit-settings set desktop.icons false      # also desktop.trash, desktop.drives
+orbit-settings set bluetooth.audio_sink true
+orbit-settings set wallpaper.source drift   # a shader's name, a file, or none
+orbit-settings preset calm                  # or fast, laptop
+orbit-settings add-rule width org.gnome.Nautilus 0.5
+orbit-settings remove-rule width org.gnome.Nautilus
 orbit-settings reset effects                # or all
 orbit-settings export ~/orbit.ron
 orbit-settings import ~/orbit.ron           # keys the file leaves out are kept

@@ -44,6 +44,8 @@ impl Failure {
             "ORB-P26" => (fl!("p26-headline"), fl!("p26-description"), fl!("p26-why")),
             "ORB-P27" => (fl!("p27-headline"), fl!("p27-description"), fl!("p27-why")),
             "ORB-P28" => (fl!("p28-headline"), fl!("p28-description"), fl!("p28-why")),
+            "ORB-P29" => (fl!("p29-headline"), fl!("p29-description"), fl!("p29-why")),
+            "ORB-P30" => (fl!("p30-headline"), fl!("p30-description"), fl!("p30-why")),
             "ORB-L01" => (fl!("l01-headline"), fl!("l01-description"), fl!("l01-why")),
             "ORB-L02" => (fl!("l02-headline"), fl!("l02-description"), fl!("l02-why")),
             "ORB-L03" => (fl!("l03-headline"), fl!("l03-description"), fl!("l03-why")),
@@ -118,8 +120,8 @@ mod tests {
         let codes = [
             "ORB-P01", "ORB-P02", "ORB-P03", "ORB-P10", "ORB-P11", "ORB-P12", "ORB-P13", "ORB-P14",
             "ORB-P15", "ORB-P16", "ORB-P17", "ORB-P18", "ORB-P20", "ORB-P21", "ORB-P22", "ORB-P23",
-            "ORB-P19", "ORB-P24", "ORB-P25", "ORB-P26", "ORB-P27", "ORB-P28", "ORB-L01", "ORB-L02",
-            "ORB-L03", "ORB-L04", "ORB-L05", "ORB-L06", "ORB-L07", "ORB-L08",
+            "ORB-P19", "ORB-P24", "ORB-P25", "ORB-P26", "ORB-P27", "ORB-P28", "ORB-P29", "ORB-P30",
+            "ORB-L01", "ORB-L02", "ORB-L03", "ORB-L04", "ORB-L05", "ORB-L06", "ORB-L07", "ORB-L08",
         ];
         let whys: Vec<_> = codes
             .iter()

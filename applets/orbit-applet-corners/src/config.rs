@@ -13,7 +13,9 @@
 use cosmic::cosmic_theme::{
     CornerRadii, DARK_THEME_BUILDER_ID, DARK_THEME_ID, LIGHT_THEME_BUILDER_ID, LIGHT_THEME_ID,
 };
-use cosmic_config::{self, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry};
+use cosmic_config::{
+    self, Config, ConfigSet, CosmicConfigEntry, cosmic_config_derive::CosmicConfigEntry,
+};
 use serde::{Deserialize, Serialize};
 
 pub const APPLET_CONFIG_ID: &str = "com.studio72f.OrbitCorners";
@@ -82,6 +84,19 @@ impl Target {
         }
     }
 
+    /// The `CornersConfig` key that holds this target's pin.
+    pub fn pin_key(self) -> &'static str {
+        match self {
+            Target::Dock => "dock",
+            Target::Panel => "panel",
+            Target::Buttons => "buttons",
+            Target::Popups => "popups",
+            Target::Windows => "windows",
+            Target::AppletPopups => "applet_popups",
+            Target::Cards => "cards",
+        }
+    }
+
     /// Only shapes that are wider than tall can be a pill.
     pub fn allows_pill(self) -> bool {
         matches!(self, Target::Dock | Target::Panel | Target::Buttons)
@@ -141,6 +156,7 @@ pub struct ThemeCorners {
 /// radius the user pinned, which the applet puts back if Settings overwrites it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, CosmicConfigEntry)]
 #[version = 1]
+#[serde(default, deny_unknown_fields)]
 pub struct CornersConfig {
     pub dock: Option<u32>,
     pub panel: Option<u32>,
@@ -170,6 +186,30 @@ impl CornersConfig {
 
     pub fn set_pin(&mut self, target: Target, value: Option<u32>) {
         *self.slot(target) = value;
+    }
+
+    /// Read the pins again. The applet and Orbit Settings both write them, so
+    /// a copy kept since startup can be out of date, and acting on it undoes
+    /// the other's change. Keeps the current pins if they can't be read.
+    pub fn refresh(&mut self, config: &Config) {
+        if let Ok(saved) = Self::get_entry(config) {
+            *self = saved;
+        }
+    }
+
+    /// Save one pin and leave the others on disk alone.
+    pub fn save_pin(
+        &mut self,
+        config: &Config,
+        target: Target,
+        value: Option<u32>,
+    ) -> Result<(), cosmic_config::Error> {
+        self.refresh(config);
+        if self.pin(target) == value {
+            return Ok(());
+        }
+        self.set_pin(target, value);
+        config.set(target.pin_key(), value)
     }
 }
 
@@ -247,6 +287,49 @@ mod tests {
         assert_eq!(c.pin(Target::Windows), Some(12));
         assert_eq!(c.pin(Target::Panel), None);
         assert_eq!(c.pin(Target::Buttons), None);
+    }
+
+    /// The applet and Orbit Settings each hold their own copy of the pins.
+    #[test]
+    fn two_writers_keep_each_others_pins() {
+        let dir = std::env::temp_dir().join(format!("orbit-corners-{}", std::process::id()));
+        let open = || {
+            Config::with_custom_path(APPLET_CONFIG_ID, CornersConfig::VERSION, dir.clone()).unwrap()
+        };
+        let (applet_file, settings_file) = (open(), open());
+        let mut applet = CornersConfig::default();
+        applet
+            .save_pin(&applet_file, Target::Dock, Some(10))
+            .unwrap();
+        let mut settings = CornersConfig::default();
+        settings.refresh(&settings_file);
+
+        // Settings changes the dock: the applet must not put 10 back.
+        settings
+            .save_pin(&settings_file, Target::Dock, Some(14))
+            .unwrap();
+        applet.refresh(&applet_file);
+        assert_eq!(reapply(applet.pin(Target::Dock), 14), None);
+
+        // Each saves a different item: neither loses the other's.
+        applet
+            .save_pin(&applet_file, Target::Windows, Some(12))
+            .unwrap();
+        settings
+            .save_pin(&settings_file, Target::Cards, Some(8))
+            .unwrap();
+        // Every key name matches its field.
+        for (i, t) in Target::ALL.into_iter().enumerate() {
+            let value = Some(i as u32 + 1);
+            settings.save_pin(&settings_file, t, value).unwrap();
+            applet.refresh(&applet_file);
+            assert_eq!(applet.pin(t), value);
+            if t == Target::Dock {
+                assert_eq!(applet.pin(Target::Windows), Some(12));
+                assert_eq!(applet.pin(Target::Cards), Some(8));
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -1,19 +1,36 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Orbit's compositor settings as one tree of dotted paths, for the command
-//! line (`orbit-settings get scrolling.swipe_glide`) and for export and
-//! import. Every write goes through the compositor's own types, so a value of
+//! Orbit's compositor settings and corner radii as one tree of dotted paths,
+//! for the command line (`orbit-settings get scrolling.swipe_glide`) and for
+//! export and import. Every write goes through the compositor's own types, so a value of
 //! the wrong kind or a misspelt name is refused before anything is saved.
 
+use crate::{
+    corner_store::{self, CornerStore},
+    failure::Failure,
+};
 use cosmic::cosmic_config::{Config, ConfigGet, ConfigSet, CosmicConfigEntry};
 use cosmic_comp_config::{
     CosmicCompConfig, EffectsConfig, LiquidGlassConfig, ScrollingConfig, TilingEngine,
 };
+use orbit_applet_corners::config::{CornersConfig, PILL, SLIDER_MAX, Target, is_pill};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
-/// The compositor keys that belong to Orbit, in the order they're listed.
-pub const KEYS: [&str; 4] = ["tiling_engine", "scrolling", "liquid_glass", "effects"];
+/// Orbit's settings, in the order they're listed. All but `corners` are the
+/// compositor's keys.
+pub const KEYS: [&str; 5] = [
+    "tiling_engine",
+    "scrolling",
+    "liquid_glass",
+    "effects",
+    CORNERS,
+];
+const CORNERS: &str = "corners";
+/// How a corner that follows COSMIC's Roundness, and a fully round one, are
+/// written on the command line.
+const AUTO: &str = "auto";
+const PILL_WORD: &str = "pill";
 
 /// A command-line, import or export problem, with its own stable code.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,6 +47,14 @@ pub enum ProfileError {
     Open(String),
     /// ORB-P11: saving a setting failed.
     Save(String),
+    /// A problem from outside the compositor's settings, with its own code.
+    Other(&'static str, String),
+}
+
+impl From<Failure> for ProfileError {
+    fn from(f: Failure) -> Self {
+        ProfileError::Other(f.code, f.detail)
+    }
 }
 
 impl ProfileError {
@@ -41,6 +66,7 @@ impl ProfileError {
             ProfileError::WriteFile(_) => "ORB-P23",
             ProfileError::Open(_) => "ORB-P10",
             ProfileError::Save(_) => "ORB-P11",
+            ProfileError::Other(code, _) => code,
         }
     }
 
@@ -51,7 +77,8 @@ impl ProfileError {
             | ProfileError::BadFile(d)
             | ProfileError::WriteFile(d)
             | ProfileError::Open(d)
-            | ProfileError::Save(d) => d,
+            | ProfileError::Save(d)
+            | ProfileError::Other(_, d) => d,
         }
     }
 }
@@ -69,6 +96,8 @@ pub struct Profile {
     pub liquid_glass: Option<LiquidGlassConfig>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effects: Option<EffectsConfig>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub corners: Option<CornersConfig>,
 }
 
 pub fn open() -> Result<Config, ProfileError> {
@@ -91,6 +120,7 @@ pub fn current(config: &Config) -> Profile {
         scrolling: Some(config.get("scrolling").unwrap_or_default()),
         liquid_glass: Some(config.get("liquid_glass").unwrap_or_default()),
         effects: Some(config.get("effects").unwrap_or_default()),
+        corners: Some(corner_store::saved_pins()),
     }
 }
 
@@ -101,6 +131,7 @@ pub fn defaults() -> Profile {
         scrolling: Some(ScrollingConfig::default()),
         liquid_glass: Some(LiquidGlassConfig::default()),
         effects: Some(EffectsConfig::default()),
+        corners: Some(CornersConfig::default()),
     }
 }
 
@@ -125,6 +156,15 @@ pub fn apply(config: &Config, profile: &Profile) -> Result<Vec<&'static str>, Pr
     save(config, "scrolling", &profile.scrolling, &mut saved)?;
     save(config, "liquid_glass", &profile.liquid_glass, &mut saved)?;
     save(config, "effects", &profile.effects, &mut saved)?;
+    if let Some(corners) = &profile.corners {
+        let mut failure = None;
+        let store = CornerStore::open(&mut failure);
+        let applied = store.apply(corners);
+        if let Some(f) = failure.or(applied.err()) {
+            return Err(f.into());
+        }
+        saved.push(CORNERS);
+    }
     Ok(saved)
 }
 
@@ -169,6 +209,27 @@ pub fn parse_value(text: &str) -> Value {
     serde_json::from_str::<Value>(text).unwrap_or_else(|_| Value::String(text.to_owned()))
 }
 
+/// A corner radius as typed: a number on the slider, `pill` or `auto`.
+fn parse_corner(path: &str, name: &str, text: &str) -> Result<Value, ProfileError> {
+    let target = Target::ALL
+        .into_iter()
+        .find(|t| t.pin_key() == name)
+        .ok_or_else(|| ProfileError::Unknown(path.to_owned()))?;
+    let pill = if target.allows_pill() { ", pill" } else { "" };
+    match text {
+        AUTO | "null" => Ok(Value::Null),
+        PILL_WORD if target.allows_pill() => Ok(PILL.into()),
+        _ => text
+            .parse::<u32>()
+            .ok()
+            .filter(|v| *v <= SLIDER_MAX || (*v == PILL && target.allows_pill()))
+            .map(Value::from)
+            .ok_or_else(|| {
+                ProfileError::BadValue(format!("{path}: expected 0 to {SLIDER_MAX}{pill} or auto"))
+            }),
+    }
+}
+
 fn split(path: &str) -> Result<Vec<&str>, ProfileError> {
     let parts: Vec<&str> = path.split('.').collect();
     if !KEYS.contains(&parts[0]) {
@@ -188,8 +249,11 @@ pub fn get(config: &Config, path: &str) -> Result<Value, ProfileError> {
 pub fn with_value(profile: &Profile, path: &str, text: &str) -> Result<Profile, ProfileError> {
     let parts = split(path)?;
     let mut tree = tree(profile);
-    set_path(&mut tree, &parts, parse_value(text))
-        .map_err(|_| ProfileError::Unknown(path.to_owned()))?;
+    let new = match parts.as_slice() {
+        [CORNERS, name] => parse_corner(path, name, text)?,
+        _ => parse_value(text),
+    };
+    set_path(&mut tree, &parts, new).map_err(|_| ProfileError::Unknown(path.to_owned()))?;
     from_value(tree).map_err(|e| ProfileError::BadValue(format!("{path}: {e}")))
 }
 
@@ -210,6 +274,7 @@ pub fn only(profile: &Profile, key: &str) -> Profile {
             .clone()
             .filter(|_| key == "liquid_glass"),
         effects: profile.effects.clone().filter(|_| key == "effects"),
+        corners: profile.corners.clone().filter(|_| key == CORNERS),
     }
 }
 
@@ -226,11 +291,19 @@ pub fn flatten(prefix: &str, value: &Value, out: &mut Vec<(String, String)>) {
                 flatten(&path, v, out);
             }
         }
-        other => out.push((prefix.to_owned(), show(other))),
+        other => out.push((prefix.to_owned(), show(prefix, other))),
     }
 }
 
-pub fn show(value: &Value) -> String {
+/// The value at `path` as text, the way `set` takes it.
+pub fn show(path: &str, value: &Value) -> String {
+    if path.starts_with("corners.") {
+        match value.as_u64() {
+            None => return AUTO.into(),
+            Some(v) if is_pill(v as u32) => return PILL_WORD.into(),
+            Some(_) => {}
+        }
+    }
     match value {
         Value::String(s) => s.clone(),
         other => other.to_string(),
@@ -303,6 +376,31 @@ mod tests {
             code(with_value(&profile, "scrolling.swipe_snap", "maybe")),
             "ORB-P21"
         );
+    }
+
+    #[test]
+    fn corners_take_numbers_pill_and_auto() {
+        let set = |path: &str, text: &str| with_value(&defaults(), path, text);
+        let shown = |p: &Profile, path: &str| {
+            let parts = split(path).unwrap();
+            show(path, get_path(&tree(p), &parts).unwrap())
+        };
+        for (path, text) in [
+            ("corners.dock", "14"),
+            ("corners.dock", "pill"),
+            ("corners.applet_popups", "0"),
+            ("corners.windows", "auto"),
+        ] {
+            assert_eq!(shown(&set(path, text).unwrap(), path), text);
+        }
+        let code = |r: Result<Profile, ProfileError>| r.unwrap_err().code();
+        assert_eq!(code(set("corners.windows", "pill")), "ORB-P21");
+        assert_eq!(code(set("corners.dock", "33")), "ORB-P21");
+        assert_eq!(code(set("corners.dock", "-1")), "ORB-P21");
+        assert_eq!(code(set("corners.dok", "3")), "ORB-P20");
+        // A file can hold just one corner, as a plain number.
+        let one = parse("(corners: (dock: 14))").unwrap();
+        assert_eq!(one.corners.unwrap().dock, Some(14));
     }
 
     #[test]

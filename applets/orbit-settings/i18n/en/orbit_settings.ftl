@@ -400,6 +400,14 @@ p28-headline = Live wallpapers aren't installed
 p28-description = In the orbit-wm folder, run ./install.sh --only wallpaper, then open Orbit Settings again.
 p28-why = Orbit was installed without its wallpaper part, so COSMIC's own wallpaper service is running.
 
+p29-headline = There's no rule for that app
+p29-description = Nothing was changed. orbit-settings get scrolling.width_rules, scrolling.opacity_rules or liquid_glass.force_rules shows the rules there are.
+p29-why = No saved rule of that kind has this app ID.
+
+p30-headline = There's no wallpaper by that name
+p30-description = Nothing was changed. Give a video or shader file that exists, or the name of an installed shader. orbit-wallpaper list shows those.
+p30-why = It isn't an installed shader, and there's no file at that path.
+
 l01-headline = Live wallpapers can't draw on this computer
 l01-description = Your normal wallpaper stays. Install your graphics driver's EGL library (mesa on most systems), then pick the wallpaper again.
 l01-why = The EGL library, libEGL.so.1, couldn't be loaded.

@@ -15,8 +15,8 @@ use cosmic::{
     applet::{menu_button, padded_control},
     cosmic_config::{Config, ConfigGet, ConfigSet, CosmicConfigEntry},
     cosmic_theme::{CornerRadii, Spacing},
-    iced::widget::{column, row},
     iced::widget::slider::{Catalog as _, Status as SliderStatus, Style as SliderStyle},
+    iced::widget::{column, row},
     iced::{
         Alignment, Background, Length, Limits, Subscription,
         platform_specific::shell::wayland::commands::popup::destroy_popup, window::Id,
@@ -158,8 +158,14 @@ fn faded_slider(theme: &cosmic::Theme) -> SliderStyle {
         Background::Color(c) => Background::Color(c.scale_alpha(0.35)),
         other => other,
     };
-    let mut style = theme.style(&cosmic::theme::style::iced::Slider::Standard, SliderStatus::Active);
-    style.rail.backgrounds = (fade(style.rail.backgrounds.0), fade(style.rail.backgrounds.1));
+    let mut style = theme.style(
+        &cosmic::theme::style::iced::Slider::Standard,
+        SliderStatus::Active,
+    );
+    style.rail.backgrounds = (
+        fade(style.rail.backgrounds.0),
+        fade(style.rail.backgrounds.1),
+    );
     style.handle.background = fade(style.handle.background);
     style.breakpoint.color = style.breakpoint.color.scale_alpha(0.35);
     style
@@ -184,6 +190,8 @@ pub enum Message {
     PopupClosed(Id),
     BarUpdate(Target, u32),
     ThemeUpdate(CornerRadii),
+    /// A pin was saved, perhaps by Orbit Settings or its command line.
+    PinsChanged,
     MatchRoundness(Target, bool),
     /// Slider moved: only the shown value changes. Writing waits for
     /// `Release`, because a bar write makes the panel rebuild its applets
@@ -267,15 +275,19 @@ impl Corners {
         }
     }
 
-    fn save_pin(&mut self, target: Target, value: Option<u32>) {
-        if self.prefs.pin(target) == value {
-            return;
+    /// Pick up pins Orbit Settings has saved since the last look.
+    fn refresh_pins(&mut self) {
+        if let Some(helper) = self.prefs_helper.as_ref() {
+            self.prefs.refresh(helper);
         }
-        self.prefs.set_pin(target, value);
+    }
+
+    fn save_pin(&mut self, target: Target, value: Option<u32>) {
         let Some(helper) = self.prefs_helper.as_ref() else {
+            self.prefs.set_pin(target, value);
             return;
         };
-        if let Err(err) = self.prefs.write_entry(helper) {
+        if let Err(err) = self.prefs.save_pin(helper, target, value) {
             error!(?err, "Failed to save the applet's settings");
             self.fail(Failure::new("ORB-C04", Some(APPLET_CONFIG_ID), err));
         }
@@ -527,9 +539,11 @@ impl cosmic::Application for Corners {
             }
         };
         // A first run has no saved settings yet; that's not a failure.
-        let prefs = prefs_helper.as_ref().map_or_else(CornersConfig::default, |h| {
-            CornersConfig::get_entry(h).unwrap_or_else(|(_, c)| c)
-        });
+        let prefs = prefs_helper
+            .as_ref()
+            .map_or_else(CornersConfig::default, |h| {
+                CornersConfig::get_entry(h).unwrap_or_else(|(_, c)| c)
+            });
 
         // The applet's own config remembers which sections are open.
         let open_sections = prefs_helper
@@ -590,12 +604,16 @@ impl cosmic::Application for Corners {
             self.core
                 .watch_config::<ThemeCorners>(cosmic::cosmic_theme::LIGHT_THEME_ID)
                 .map(|u| Message::ThemeUpdate(u.config.corner_radii)),
+            self.core
+                .watch_config::<CornersConfig>(APPLET_CONFIG_ID)
+                .map(|_| Message::PinsChanged),
         ])
     }
 
     fn update(&mut self, message: Self::Message) -> app::Task<Self::Message> {
         match message {
             Message::TogglePopup => {
+                self.refresh_pins();
                 return if let Some(p) = self.popup.take() {
                     destroy_popup(p)
                 } else {
@@ -624,6 +642,7 @@ impl cosmic::Application for Corners {
                 }
             }
             Message::BarUpdate(target, value) => {
+                self.refresh_pins();
                 self.note_value(target, value);
                 // Settings rewrites both bars whenever Roundness changes.
                 if let Some(v) = reapply(self.prefs.pin(target), value) {
@@ -631,7 +650,9 @@ impl cosmic::Application for Corners {
                     self.write_bar(target, v);
                 }
             }
+            Message::PinsChanged => self.refresh_pins(),
             Message::ThemeUpdate(radii) => {
+                self.refresh_pins();
                 let mut changes = Vec::new();
                 for target in Target::THEME {
                     let Some(value) = token(&radii, target) else {

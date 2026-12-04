@@ -15,7 +15,8 @@
 //! defaults.
 
 use cosmic::cosmic_theme::{AlphaMap, Theme, ThemeBuilder};
-use cosmic_config::{ConfigSet, CosmicConfigEntry};
+use crate::config::{APPLET_CONFIG_ID, GlassPrefs};
+use cosmic_config::{Config, ConfigSet, CosmicConfigEntry};
 
 /// A failure, with its stable code and redacted detail.
 pub struct AlphaError {
@@ -126,6 +127,67 @@ pub fn apply(dark: Option<AlphaMap>, light: Option<AlphaMap>) -> Result<(), Alph
         }
     }
     first.map_or(Ok(()), Err)
+}
+
+fn save(prefs: &GlassPrefs, file: Option<&Config>) -> Result<(), AlphaError> {
+    file.map_or(Ok(()), |f| prefs.write_entry(f)).map_err(|e| {
+        tracing::error!(?e, "Failed to save the Glass applet's settings");
+        err("ORB-G06", APPLET_CONFIG_ID, e)
+    })
+}
+
+/// Put the theme's opacity where the saved settings say: the pinned value
+/// while glass is on, the theme's own otherwise. The applet and Orbit Settings
+/// both call this and may do so at the same moment.
+pub fn sync(
+    prefs: &mut GlassPrefs,
+    file: Option<&Config>,
+    enabled: bool,
+) -> Result<(), AlphaError> {
+    // Maps first, then the settings: whoever changes the maps saves the
+    // originals before that, so changed maps are never taken for originals.
+    let (dark, light) = current_maps();
+    if let Some(f) = file {
+        prefs.refresh(f);
+    }
+    match (enabled, prefs.opacity) {
+        (true, Some(alpha)) => {
+            let mut saved = Ok(());
+            if prefs.saved_dark.is_none() && prefs.saved_light.is_none() {
+                prefs.saved_dark = dark;
+                prefs.saved_light = light;
+                saved = save(prefs, file);
+            }
+            let map = uniform(alpha);
+            apply(Some(map), Some(map)).and(saved)
+        }
+        _ => apply(prefs.saved_dark, prefs.saved_light),
+    }
+}
+
+/// Pin the opacity, or with `None` hand it back to the theme. Saved before
+/// the theme changes, because the other program checks it as soon as it does.
+pub fn pin(
+    prefs: &mut GlassPrefs,
+    file: Option<&Config>,
+    enabled: bool,
+    value: Option<f64>,
+) -> Result<(), AlphaError> {
+    if let Some(f) = file {
+        prefs.refresh(f);
+    }
+    if prefs.opacity != value {
+        prefs.opacity = value;
+        save(prefs, file)?;
+    }
+    sync(prefs, file, enabled)?;
+    if value.is_none() {
+        // The theme's own maps are back; the next pin saves fresh ones.
+        prefs.saved_dark = None;
+        prefs.saved_light = None;
+        save(prefs, file)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

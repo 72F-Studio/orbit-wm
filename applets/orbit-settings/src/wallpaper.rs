@@ -134,7 +134,7 @@ fn as_failure(error: &LiveError) -> Failure {
     }
 }
 
-fn path_of(source: &LiveSource) -> &Path {
+pub fn path_of(source: &LiveSource) -> &Path {
     match source {
         LiveSource::Shader(path) | LiveSource::Video(path) => path,
     }
@@ -145,6 +145,26 @@ fn file_name(path: &Path) -> String {
         || path.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     )
+}
+
+/// What to play, as typed: `none`, an installed shader's name, or a file.
+pub fn source_from(text: &str) -> Result<Option<LiveSource>, Failure> {
+    if matches!(text, "none" | "off") {
+        return Ok(None);
+    }
+    if let Some((_, path)) = shaders::bundled().into_iter().find(|(n, _)| n == text) {
+        return Ok(Some(LiveSource::Shader(path)));
+    }
+    let path = std::fs::canonicalize(text)
+        .ok()
+        .filter(|p| p.is_file())
+        .ok_or_else(|| Failure::new("ORB-P30", text))?;
+    let shader = path.extension().is_some_and(|e| e == "glsl" || e == "frag");
+    Ok(Some(if shader {
+        LiveSource::Shader(path)
+    } else {
+        LiveSource::Video(path)
+    }))
 }
 
 /// `drift` reads as `Drift`.

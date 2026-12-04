@@ -3,11 +3,13 @@ use cosmic::ApplicationExt;
 
 use crate::{
     apps::{AppsUpdate, open_apps},
+    corner_store::{self, CornerStore},
     failure::Failure,
     fl,
     pages::{self, GlassGroup, Knob, Page},
     presets::Preset,
     profile,
+    rules::RuleKind,
     wallpaper::{self, Wallpaper, config as live},
 };
 use cosmic::{
@@ -21,15 +23,17 @@ use cosmic::{
     },
 };
 use cosmic_comp_config::{
-    CenteringPolicy, CosmicCompConfig, EffectsConfig, ForceGlassRule, HotCorner, IndicatorShape,
-    IndicatorStyle, LiquidGlassConfig, NewWindowPosition, OpacityRule, ScrollFocusSettle,
-    ScrollingConfig, TilingEngine, WidthRule, WindowAnimation,
+    CenteringPolicy, CosmicCompConfig, EffectsConfig, HotCorner, IndicatorShape, IndicatorStyle,
+    LiquidGlassConfig, NewWindowPosition, ScrollFocusSettle, ScrollingConfig, TilingEngine,
+    WindowAnimation,
 };
 use orbit_applet_corners::config::{
-    self as corners, APPLET_CONFIG_ID as CORNERS_ID, BarCorners, CornersConfig, THEME_CONFIG_IDS,
-    Target, ThemeCorners,
+    self as corners, BarCorners, THEME_CONFIG_IDS, Target, ThemeCorners, token,
 };
-use orbit_applet_glass::config::{APPLET_CONFIG_ID as GLASS_ID, GlassPrefs};
+use orbit_applet_glass::{
+    config::{APPLET_CONFIG_ID as GLASS_ID, GlassPrefs},
+    theme_alpha,
+};
 use tracing::error;
 
 const APP_ID: &str = "com.studio72f.OrbitSettings";
@@ -65,7 +69,7 @@ const ANIMATIONS: [WindowAnimation; 3] = [
 /// How many changes Undo can step back through.
 const HISTORY_LIMIT: usize = 50;
 /// Panel and menu opacity range, the Glass applet's.
-const PANEL_OPACITY_RANGE: (f64, f64) = (0.0, 1.0);
+pub const PANEL_OPACITY_RANGE: (f64, f64) = (0.0, 1.0);
 /// Where Export writes and Import reads, under the home folder. The command
 /// line takes any path.
 const PROFILE_FILE: &str = "orbit-settings.ron";
@@ -74,9 +78,7 @@ const PROFILE_FILE: &str = "orbit-settings.ron";
 struct Writers {
     comp: Config,
     own: Option<Config>,
-    bars: [Option<Config>; 2],
-    themes: Vec<(&'static str, Config)>,
-    corners_prefs: Option<Config>,
+    corners: CornerStore,
     files: Option<Config>,
     /// The Glass applet's own settings, where panel opacity is pinned.
     glass_prefs: Option<Config>,
@@ -91,7 +93,6 @@ pub struct App {
     config: CosmicCompConfig,
     /// Corner radii by `Target::index()`.
     radii: [u32; 7],
-    pins: CornersConfig,
     welcomed: bool,
     desktop: crate::desktop::FilesDesktop,
     bt_audio_sink: bool,
@@ -131,24 +132,6 @@ pub struct App {
     /// When the welcome picture started moving.
     demo_start: std::time::Instant,
     demo_now: std::time::Instant,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum RuleKind {
-    Width,
-    Opacity,
-    /// Blur (or glass) behind an app's windows. Lives in `liquid_glass`.
-    Blur,
-}
-
-impl RuleKind {
-    fn range(self) -> (f64, f64) {
-        match self {
-            RuleKind::Width => (ScrollingConfig::MIN_COLUMN_WIDTH, 1.0),
-            RuleKind::Opacity => (ScrollingConfig::MIN_WINDOW_OPACITY, 1.0),
-            RuleKind::Blur => LiquidGlassConfig::FORCE_OPACITY_RANGE,
-        }
-    }
 }
 
 #[derive(Clone, Debug)]
@@ -208,6 +191,12 @@ pub enum Message {
     Released,
     ToggleGroup(GlassGroup),
     Corner(Target, u32),
+    /// Radii changed in the files: by us, the Corners applet, the command
+    /// line or COSMIC Settings.
+    BarCornerChanged(Target, u32),
+    ThemeCornersChanged(bool, CornerRadii),
+    /// Panel opacity changed, perhaps in the Glass applet.
+    GlassPrefsChanged,
     CornerReleased(Target),
     RemoveWidthRule(String),
     RemoveOpacityRule(String),
@@ -249,6 +238,9 @@ pub enum Message {
     WallpaperReleased,
     /// A frame of the welcome picture.
     Tick(std::time::Instant),
+    /// Read the desktop and Bluetooth settings again: the command line or
+    /// COSMIC Files may have changed them.
+    SystemPoll,
 }
 
 impl App {
@@ -343,6 +335,8 @@ impl App {
             scrolling: Some(self.config.scrolling.clone()),
             liquid_glass: Some(self.config.liquid_glass.clone()),
             effects: Some(self.config.effects.clone()),
+            // Corners aren't part of Undo.
+            corners: None,
         }
     }
 
@@ -371,40 +365,48 @@ impl App {
             );
             self.fail(Failure::new(e.code(), e.detail()));
         }
+        if p.corners.is_some() {
+            self.reload_radii();
+        }
         self.rebuild_width_options();
+        self.refresh_glass_prefs();
         if glass_was != self.config.liquid_glass.enabled && self.glass_prefs.opacity.is_some() {
             self.sync_panel_opacity();
         }
     }
 
-    fn save_glass_prefs(&mut self) {
-        if let Some(helper) = self.writers.as_ref().and_then(|w| w.glass_prefs.as_ref())
-            && let Err(err) = self.glass_prefs.write_entry(helper)
+    fn refresh_desktop(&mut self) {
+        if let Some(file) = self.writers.as_ref().and_then(|w| w.files.as_ref())
+            && let Ok(desktop) = file.get(crate::desktop::KEY)
         {
-            error!(?err, "Failed to save the Glass applet's settings");
-            self.fail(Failure::new("ORB-P24", format!("{GLASS_ID}: {err}")));
+            self.desktop = desktop;
         }
     }
 
-    /// Put the theme's panel and menu opacity where the settings say: the
-    /// pinned value while glass is on, the theme's own otherwise. The same
-    /// rule the Glass applet follows, so either can change it.
+    /// Pick up what the Glass applet has saved since the last look.
+    fn refresh_glass_prefs(&mut self) {
+        if let Some(file) = self.writers.as_ref().and_then(|w| w.glass_prefs.as_ref()) {
+            self.glass_prefs.refresh(file);
+        }
+        if let Some(opacity) = self.glass_prefs.opacity {
+            self.panel_opacity = opacity;
+        }
+    }
+
+    /// Put the theme's panel and menu opacity where the settings say, by the
+    /// same rule the Glass applet follows, so either can change it.
     fn sync_panel_opacity(&mut self) {
-        use orbit_applet_glass::theme_alpha;
-        let result = match (self.config.liquid_glass.enabled, self.glass_prefs.opacity) {
-            (true, Some(alpha)) => {
-                if self.glass_prefs.saved_dark.is_none() && self.glass_prefs.saved_light.is_none() {
-                    let (dark, light) = theme_alpha::current_maps();
-                    self.glass_prefs.saved_dark = dark;
-                    self.glass_prefs.saved_light = light;
-                    self.save_glass_prefs();
-                }
-                let map = theme_alpha::uniform(alpha);
-                theme_alpha::apply(Some(map), Some(map))
-            }
-            _ => theme_alpha::apply(self.glass_prefs.saved_dark, self.glass_prefs.saved_light),
-        };
-        if let Err(e) = result {
+        let file = self.writers.as_ref().and_then(|w| w.glass_prefs.as_ref());
+        let enabled = self.config.liquid_glass.enabled;
+        if let Err(e) = theme_alpha::sync(&mut self.glass_prefs, file, enabled) {
+            self.fail(Failure::new("ORB-P24", format!("{}: {}", e.code, e.detail)));
+        }
+    }
+
+    fn pin_panel_opacity(&mut self, value: Option<f64>) {
+        let file = self.writers.as_ref().and_then(|w| w.glass_prefs.as_ref());
+        let enabled = self.config.liquid_glass.enabled;
+        if let Err(e) = theme_alpha::pin(&mut self.glass_prefs, file, enabled, value) {
             self.fail(Failure::new("ORB-P24", format!("{}: {}", e.code, e.detail)));
         }
     }
@@ -418,55 +420,10 @@ impl App {
         std::env::var_os("HOME").map(|home| std::path::PathBuf::from(home).join(PROFILE_FILE))
     }
 
-    /// Pin `value` for the Corners applet and write it where `target` lives.
-    fn apply_corner(&mut self, target: Target, value: u32) {
-        let Some(w) = self.writers.as_ref() else {
-            return;
-        };
-        let mut failure = None;
-
-        if let Some(i) = Target::BARS.iter().position(|t| *t == target) {
-            if let Some(helper) = w.bars[i].as_ref()
-                && let Err(err) = helper.set("border_radius", value)
-            {
-                error!(?err, ?target, "Failed to write border_radius");
-                failure = Some(Failure::new(
-                    "ORB-P14",
-                    format!("{}: {err}", target.bar_config_id().unwrap_or("?")),
-                ));
-            }
-        } else {
-            for (id, helper) in &w.themes {
-                let result = helper
-                    .get::<CornerRadii>("corner_radii")
-                    .and_then(|mut radii| {
-                        let before = radii;
-                        corners::set_token(&mut radii, target, value);
-                        if radii == before {
-                            Ok(())
-                        } else {
-                            helper.set("corner_radii", radii)
-                        }
-                    });
-                if let Err(err) = result {
-                    error!(?err, id, "Failed to write corner_radii");
-                    failure.get_or_insert(Failure::new("ORB-P13", format!("{id}: {err}")));
-                }
-            }
-        }
-
-        if self.pins.pin(target) != Some(value) {
-            self.pins.set_pin(target, Some(value));
-            if let Some(helper) = w.corners_prefs.as_ref()
-                && let Err(err) = self.pins.write_entry(helper)
-            {
-                error!(?err, "Failed to save corner pins");
-                failure.get_or_insert(Failure::new("ORB-P15", format!("{CORNERS_ID}: {err}")));
-            }
-        }
-
-        if let Some(f) = failure {
-            self.fail(f);
+    /// Show the radii the files hold now.
+    fn reload_radii(&mut self) {
+        if let Some(w) = self.writers.as_ref() {
+            self.radii = w.corners.radii(theme::active().cosmic().is_dark);
         }
     }
 
@@ -1572,7 +1529,7 @@ fn percent(v: f64) -> String {
 
 fn open_writers(
     failure: &mut Option<Failure>,
-) -> Option<(Writers, CosmicCompConfig, [u32; 7], CornersConfig, bool)> {
+) -> Option<(Writers, CosmicCompConfig, [u32; 7], bool)> {
     let comp = match Config::new(COMP_ID, CosmicCompConfig::VERSION) {
         Ok(c) => c,
         Err(err) => {
@@ -1587,46 +1544,8 @@ fn open_writers(
         c
     });
 
-    let mut radii = [corners::DEFAULT_RADIUS; 7];
-    let bars = Target::BARS.map(|t| {
-        let id = t.bar_config_id().unwrap();
-        match Config::new(id, BarCorners::VERSION) {
-            Ok(h) => {
-                radii[t.index()] = BarCorners::get_entry(&h)
-                    .unwrap_or_else(|(_, c)| c)
-                    .border_radius;
-                Some(h)
-            }
-            Err(err) => {
-                error!(?err, id, "Failed to open bar config");
-                failure.get_or_insert(Failure::new("ORB-P14", format!("{id}: {err}")));
-                None
-            }
-        }
-    });
-    let mut themes = Vec::new();
-    for id in THEME_CONFIG_IDS {
-        match Config::new(id, ThemeCorners::VERSION) {
-            Ok(h) => themes.push((id, h)),
-            Err(err) => {
-                error!(?err, id, "Failed to open theme config");
-                failure.get_or_insert(Failure::new("ORB-P13", format!("{id}: {err}")));
-            }
-        }
-    }
-    let active = theme::active().cosmic().corner_radii;
-    for t in Target::THEME {
-        radii[t.index()] = corners::token(&active, t).unwrap_or(corners::DEFAULT_RADIUS);
-    }
-
-    let corners_prefs = Config::new(CORNERS_ID, CornersConfig::VERSION)
-        .map_err(|err| error!(?err, "Failed to open Corners settings"))
-        .ok();
-    let pins = corners_prefs
-        .as_ref()
-        .map_or_else(CornersConfig::default, |h| {
-            CornersConfig::get_entry(h).unwrap_or_else(|(_, c)| c)
-        });
+    let corners = CornerStore::open(failure);
+    let radii = corners.radii(theme::active().cosmic().is_dark);
 
     let own = Config::new(APP_ID, 1)
         .map_err(|err| error!(?err, "Failed to open Orbit Settings' own config"))
@@ -1640,9 +1559,7 @@ fn open_writers(
         Writers {
             comp,
             own,
-            bars,
-            themes,
-            corners_prefs,
+            corners,
             files: None,
             glass_prefs: Config::new(GLASS_ID, GlassPrefs::VERSION)
                 .map_err(|err| error!(?err, "Failed to open the Glass applet's settings"))
@@ -1650,7 +1567,6 @@ fn open_writers(
         },
         config,
         radii,
-        pins,
         welcomed,
     ))
 }
@@ -1679,7 +1595,6 @@ impl cosmic::Application for App {
             writers: None,
             config: CosmicCompConfig::default(),
             radii: [corners::DEFAULT_RADIUS; 7],
-            pins: CornersConfig::default(),
             welcomed: false,
             desktop: Default::default(),
             bt_audio_sink: crate::bluetooth::is_audio_sink_enabled(),
@@ -1731,11 +1646,10 @@ impl cosmic::Application for App {
 
         if app.gate.is_none() {
             let mut failure = None;
-            if let Some((writers, config, radii, pins, welcomed)) = open_writers(&mut failure) {
+            if let Some((writers, config, radii, welcomed)) = open_writers(&mut failure) {
                 app.writers = Some(writers);
                 app.config = config;
                 app.radii = radii;
-                app.pins = pins;
                 app.welcomed = welcomed;
             }
             if let Some(helper) = app.writers.as_ref().and_then(|w| w.glass_prefs.as_ref()) {
@@ -1831,6 +1745,33 @@ impl cosmic::Application for App {
             .watch_config::<CosmicCompConfig>(COMP_ID)
             .map(|update| Message::CompChanged(Box::new(update.config)));
         let mut subs = vec![config];
+        for t in Target::BARS {
+            let bar = self
+                .core
+                .watch_config::<BarCorners>(t.bar_config_id().unwrap());
+            // Subscription::map can't capture, so each bar gets its own closure.
+            subs.push(match t {
+                Target::Dock => {
+                    bar.map(|u| Message::BarCornerChanged(Target::Dock, u.config.border_radius))
+                }
+                _ => bar.map(|u| Message::BarCornerChanged(Target::Panel, u.config.border_radius)),
+            });
+        }
+        subs.push(
+            self.core
+                .watch_config::<ThemeCorners>(THEME_CONFIG_IDS[0])
+                .map(|u| Message::ThemeCornersChanged(true, u.config.corner_radii)),
+        );
+        subs.push(
+            self.core
+                .watch_config::<ThemeCorners>(THEME_CONFIG_IDS[1])
+                .map(|u| Message::ThemeCornersChanged(false, u.config.corner_radii)),
+        );
+        subs.push(
+            self.core
+                .watch_config::<GlassPrefs>(GLASS_ID)
+                .map(|_| Message::GlassPrefsChanged),
+        );
         // The open-app list is only needed while the add form is open.
         if self.adding.is_some() {
             subs.push(open_apps().map(Message::Apps));
@@ -1841,6 +1782,13 @@ impl cosmic::Application for App {
             subs.push(
                 cosmic::iced::time::every(std::time::Duration::from_secs(1))
                     .map(|_| Message::WallpaperPoll),
+            );
+        }
+        // Neither has a watcher of its own.
+        if matches!(self.page(), Page::Appearance | Page::Bluetooth) {
+            subs.push(
+                cosmic::iced::time::every(std::time::Duration::from_secs(1))
+                    .map(|_| Message::SystemPoll),
             );
         }
         // The welcome picture only moves while it's on screen.
@@ -1931,6 +1879,7 @@ impl App {
                     Toggle::Glass => {
                         self.config.liquid_glass.enabled = on;
                         self.save_glass();
+                        self.refresh_glass_prefs();
                         if self.glass_prefs.opacity.is_some() {
                             self.sync_panel_opacity();
                         }
@@ -1971,18 +1920,10 @@ impl App {
                     }
                     Toggle::OwnPanelOpacity => {
                         if on {
-                            self.glass_prefs.opacity = Some(self.panel_opacity);
-                            self.save_glass_prefs();
-                            self.sync_panel_opacity();
+                            self.pin_panel_opacity(Some(self.panel_opacity));
                         } else {
-                            // Hand opacity back to the theme: its own maps go
-                            // back, then they're forgotten.
-                            self.glass_prefs.opacity = None;
-                            self.sync_panel_opacity();
-                            self.glass_prefs.saved_dark = None;
-                            self.glass_prefs.saved_light = None;
-                            self.save_glass_prefs();
-                            if let Some(alpha) = orbit_applet_glass::theme_alpha::current_alpha() {
+                            self.pin_panel_opacity(None);
+                            if let Some(alpha) = theme_alpha::current_alpha() {
                                 self.panel_opacity = alpha;
                             }
                         }
@@ -1999,6 +1940,8 @@ impl App {
                         return Task::none();
                     }
                     Toggle::DesktopIcons | Toggle::DesktopTrash | Toggle::DesktopDrives => {
+                        // COSMIC Files may have changed the rest since.
+                        self.refresh_desktop();
                         let d = &mut self.desktop;
                         match which {
                             Toggle::DesktopIcons => d.show_content = on,
@@ -2111,11 +2054,38 @@ impl App {
             }
             Message::Corner(target, value) => {
                 // Theme writes restyle every open app, so only on release.
+                self.dragging = true;
                 self.radii[target.index()] = value;
             }
             Message::CornerReleased(target) => {
+                self.dragging = false;
                 let value = self.radii[target.index()];
-                self.apply_corner(target, value);
+                let result = self
+                    .writers
+                    .as_ref()
+                    .map(|w| w.corners.set(target, Some(value)));
+                if let Some(Err(f)) = result {
+                    self.fail(f);
+                }
+            }
+            Message::BarCornerChanged(target, value) => {
+                if !self.dragging {
+                    self.radii[target.index()] = value;
+                }
+            }
+            Message::ThemeCornersChanged(dark, radii) => {
+                if !self.dragging && dark == theme::active().cosmic().is_dark {
+                    for t in Target::THEME {
+                        if let Some(value) = token(&radii, t) {
+                            self.radii[t.index()] = value;
+                        }
+                    }
+                }
+            }
+            Message::GlassPrefsChanged => {
+                if !self.dragging {
+                    self.refresh_glass_prefs();
+                }
             }
             Message::RemoveWidthRule(app_id) => {
                 self.config
@@ -2159,39 +2129,19 @@ impl App {
             Message::ConfirmAdd => {
                 let app_id = self.typed_app.trim().to_owned();
                 if let (Some(kind), false) = (self.adding, app_id.is_empty()) {
-                    let s = &mut self.config.scrolling;
-                    // One rule per app: adding again replaces the old value.
-                    match kind {
-                        RuleKind::Width => {
-                            s.width_rules
-                                .retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
-                            s.width_rules.push(WidthRule {
-                                app_id,
-                                width: self.new_value,
-                            });
-                        }
-                        RuleKind::Opacity => {
-                            s.opacity_rules
-                                .retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
-                            s.opacity_rules.push(OpacityRule {
-                                app_id,
-                                opacity: self.new_value,
-                            });
-                        }
-                        RuleKind::Blur => {
-                            let rules = &mut self.config.liquid_glass.force_rules;
-                            rules.retain(|r| !r.app_id.eq_ignore_ascii_case(&app_id));
-                            rules.push(ForceGlassRule {
-                                app_id,
-                                opacity: self.new_value,
-                            });
-                            self.adding = None;
-                            self.save_glass();
-                            return Task::none();
-                        }
-                    }
+                    let c = &mut self.config;
+                    kind.add(
+                        &mut c.scrolling,
+                        &mut c.liquid_glass,
+                        app_id,
+                        self.new_value,
+                    );
                     self.adding = None;
-                    self.save_rules();
+                    if kind == RuleKind::Blur {
+                        self.save_glass();
+                    } else {
+                        self.save_rules();
+                    }
                 }
             }
             Message::Apps(update) => match update {
@@ -2306,6 +2256,7 @@ impl App {
                     scrolling: Some(config.scrolling),
                     liquid_glass: Some(config.liquid_glass),
                     effects: Some(config.effects),
+                    corners: None,
                 };
                 self.restore(p);
             }
@@ -2319,14 +2270,18 @@ impl App {
             Message::Tick(now) => self.demo_now = now,
             Message::PanelOpacity(v) => {
                 // Rebuilding the theme restyles every app, so only on release.
+                self.dragging = true;
                 self.panel_opacity = ((v * 100.0).round() / 100.0)
                     .clamp(PANEL_OPACITY_RANGE.0, PANEL_OPACITY_RANGE.1);
             }
             Message::PanelOpacityReleased => {
-                if self.glass_prefs.opacity != Some(self.panel_opacity) {
-                    self.glass_prefs.opacity = Some(self.panel_opacity);
-                    self.save_glass_prefs();
-                    self.sync_panel_opacity();
+                self.dragging = false;
+                self.pin_panel_opacity(Some(self.panel_opacity));
+            }
+            Message::SystemPoll => {
+                self.refresh_desktop();
+                if !self.bt_applying {
+                    self.bt_audio_sink = crate::bluetooth::is_audio_sink_enabled();
                 }
             }
             Message::WallpaperPoll => {
@@ -2370,7 +2325,11 @@ impl App {
                     self.fail(Failure::new("ORB-P23", "HOME is not set"));
                     return Task::none();
                 };
-                let result = profile::to_text(&self.snapshot()).and_then(|text| {
+                let everything = profile::Profile {
+                    corners: Some(corner_store::saved_pins()),
+                    ..self.snapshot()
+                };
+                let result = profile::to_text(&everything).and_then(|text| {
                     std::fs::write(&path, format!("{text}\n")).map_err(|e| {
                         profile::ProfileError::WriteFile(format!("{}: {e}", path.display()))
                     })
