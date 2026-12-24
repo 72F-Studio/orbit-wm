@@ -2,7 +2,11 @@
 
 use crate::{
     input::InputBackendId,
-    shell::Shell,
+    shell::{
+        Shell,
+        grabs::ResizeGrab,
+        layout::tiling::{ResizeForkGrab, SwapWindowGrab},
+    },
     state::{BackendData, State},
     utils::prelude::OutputExt,
     wayland::protocols::{
@@ -14,6 +18,7 @@ use cosmic_config::{ConfigGet, ConfigSet, CosmicConfigEntry};
 use cosmic_settings_config::window_rules::ApplicationException;
 use cosmic_settings_config::{Shortcuts, shortcuts, window_rules};
 use serde::{Deserialize, Serialize};
+use smithay::input::tablet::TabletSeatTrait;
 use smithay::wayland::xdg_activation::XdgActivationState;
 use smithay::{
     backend::input::InputTime,
@@ -50,7 +55,8 @@ use cosmic::config::CosmicTk;
 pub use cosmic_comp_config::EdidProduct;
 use cosmic_comp_config::{
     ActivationPolicy, AppearanceConfig, CosmicCompConfig, CursorHideConfig, DecorationPreference,
-    KeyboardConfig, TileBehavior, XkbConfig, XwaylandDescaling, XwaylandEavesdropping, ZoomConfig,
+    KeyboardConfig, TileBehavior, TilingEngine, XkbConfig, XwaylandDescaling,
+    XwaylandEavesdropping, ZoomConfig,
     input::{DeviceState as InputDeviceState, InputConfig, TouchpadOverride},
     output::comp::{
         OutputConfig, OutputInfo, OutputState, OutputsConfig, TransformDef, load_outputs,
@@ -785,6 +791,58 @@ fn update_input(state: &mut State) {
     }
 }
 
+/// Finish compositor-owned tiling interactions before changing layout engines.
+///
+/// Tiling resize grabs retain a snapshot of the current layout tree, so allowing
+/// one to survive an engine switch could restore geometry from the old engine on
+/// its next event. Other pointer, touch, and keyboard grabs are deliberately left
+/// alone.
+fn quiesce_tiling_engine_interactions(state: &mut State) {
+    let seats = state
+        .common
+        .shell
+        .read()
+        .seats
+        .iter()
+        .cloned()
+        .collect::<Vec<_>>();
+    for seat in seats {
+        if let Some(pointer) = seat.get_pointer()
+            && pointer.with_grab(|_, grab| {
+                grab.is::<ResizeForkGrab>()
+                    || grab
+                        .downcast_ref::<ResizeGrab>()
+                        .is_some_and(|grab| matches!(grab, ResizeGrab::Tiling(_)))
+            }) == Some(true)
+        {
+            pointer.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
+        }
+
+        if let Some(touch) = seat.get_touch()
+            && touch.with_grab(|_, grab| {
+                grab.is::<ResizeForkGrab>()
+                    || grab
+                        .downcast_ref::<ResizeGrab>()
+                        .is_some_and(|grab| matches!(grab, ResizeGrab::Tiling(_)))
+            }) == Some(true)
+        {
+            touch.unset_grab(state);
+        }
+
+        for tool in seat.tablet_seat().get_tools().into_values() {
+            if tool.with_grab(|_, grab| grab.is::<ResizeForkGrab>()) == Some(true) {
+                tool.unset_grab(state, SERIAL_COUNTER.next_serial(), InputTime::now());
+            }
+        }
+
+        if let Some(keyboard) = seat.get_keyboard()
+            && keyboard.with_grab(|_, grab| grab.is::<SwapWindowGrab>()) == Some(true)
+        {
+            keyboard.unset_grab(state);
+        }
+    }
+}
+
 pub fn change_modifier_state(
     keyboard: &smithay::input::keyboard::KeyboardHandle<State>,
     scan_code: u32,
@@ -902,6 +960,25 @@ fn config_changed(config: cosmic_config::Config, keys: Vec<String>, state: &mut 
                 state.common.config.cosmic_conf.workspaces =
                     get_config::<WorkspaceConfig>(&config, "workspaces");
                 state.common.update_config();
+            }
+            "tiling_engine" => {
+                let new = get_config::<TilingEngine>(&config, "tiling_engine");
+                if new != state.common.config.cosmic_conf.tiling_engine {
+                    quiesce_tiling_engine_interactions(state);
+                    if let Some(gesture) = state.common.gesture_state.as_mut() {
+                        gesture.action = None;
+                    }
+                    state.common.config.cosmic_conf.tiling_engine = new;
+                    let outputs = {
+                        let mut shell = state.common.shell.write();
+                        shell.cancel_keyboard_swap();
+                        shell.workspaces.set_tiling_engine(new);
+                        shell.outputs().cloned().collect::<Vec<_>>()
+                    };
+                    for output in &outputs {
+                        state.backend.schedule_render(output);
+                    }
+                }
             }
             "autotile" => {
                 let new = get_config::<bool>(&config, "autotile");

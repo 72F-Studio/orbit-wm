@@ -15,6 +15,7 @@ use tracing::warn;
 use super::CosmicSurface;
 
 pub mod floating;
+pub mod scrolling;
 pub mod tiling;
 
 fn minimize_alpha(progress: f32) -> f32 {
